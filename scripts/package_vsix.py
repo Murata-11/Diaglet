@@ -67,7 +67,16 @@ def package(output: Path) -> None:
                 if result.namelist() != archive.namelist() or result.testzip() is not None:
                     raise RuntimeError("Normalized VSIX content changed")
         output.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(normalized, output)
+        try:
+            with output.open("xb") as destination, normalized.open("rb") as source:
+                try:
+                    shutil.copyfileobj(source, destination)
+                except BaseException:
+                    destination.close()
+                    output.unlink()
+                    raise
+        except FileExistsError as error:
+            raise SystemExit(f"VSIX output already exists: {output}") from error
         print(f"Verified {LOCAL_PUBLISHER}.{manifest['name']} {manifest['version']} at {output}")
 
 
