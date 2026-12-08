@@ -70,12 +70,21 @@ async function run() {
     const secondTab = vscode.window.tabGroups.activeTabGroup.activeTab;
     assert.equal(secondTab.input.viewType, 'diaglet.diagramEditor');
     assert.equal(secondTab.input.uri.scheme, 'untitled');
-    assert.notEqual(secondTab.input.uri.toString(), firstTab.input.uri.toString());
+    const firstUri = firstTab.input.uri.toString();
+    const secondUri = secondTab.input.uri.toString();
+    assert.notEqual(secondUri, firstUri);
     const secondFrame = await editorFrame(browser, firstFrame);
     assert.equal(await secondFrame.locator('#shape-ids option').count(), 0);
     assert.match(await diagramImage(secondFrame), /<svg /);
     assert.deepEqual(await fs.readFile(uri.fsPath), originalFixture);
-    assert.equal(await vscode.window.tabGroups.close([firstTab, secondTab]), true);
+    const findTab = (target) => vscode.window.tabGroups.all.flatMap((group) => group.tabs)
+      .find((tab) => tab.input?.uri?.toString() === target);
+    for (const target of [secondUri, firstUri]) {
+      const current = findTab(target);
+      assert.ok(current, `the untitled tab ${target} must still be open`);
+      assert.equal(await vscode.window.tabGroups.close(current), true);
+      await waitFor(`untitled tab ${target} to close`, () => !findTab(target));
+    }
     console.log('Opened two distinct empty untitled diagrams from a folderless window without saving');
 
     await vscode.commands.executeCommand('vscode.openWith', uri, 'diaglet.diagramEditor');
