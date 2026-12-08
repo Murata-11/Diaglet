@@ -26,3 +26,24 @@ Node のブリッジテストは Python 呼び出しの結合テストです。V
    ```
 3. フォームで ID `smoke`、座標 `(0, 0)` の矩形を追加し、プレビューを確認する。次に Move で `(45, 30)` へ移動し、VS Code の保存コマンドを実行する。
 4. `python -m diaglet validate smoke.diaglet` と `python -m diaglet inspect smoke.diaglet` で、図形 `smoke` の座標が `(45, 30)` と出ることを確認する。VS Code でファイルを閉じて再度開き、保存した図形の位置を確認する。
+
+## VS Code Desktop の自動確認
+
+公開リポジトリの Ubuntu 24.04 標準ランナーで、公式の `@vscode/test-electron` と `xvfb-run` を使います。VS Code Desktop 1.100.3 を一時ディレクトリに取得し、独立したプロファイルで起動します。Playwright Core は付属 Chromium のローカルデバッグポートに接続します。別のブラウザーのダウンロードは不要です。
+
+Linux で再現する場合は、Node.js 22、Python 3.12、Xvfb、`xauth`、VS Code Desktop の Linux 実行時ライブラリを用意し、リポジトリのルートから実行します。
+
+```sh
+test_dir=$(mktemp -d)
+trap 'rm -rf "$test_dir"' EXIT
+python -m venv "$test_dir/python"
+export DIAGLET_TEST_PYTHON="$test_dir/python/bin/python"
+"$DIAGLET_TEST_PYTHON" -m pip install --no-cache-dir -r scripts/requirements-build.txt
+"$DIAGLET_TEST_PYTHON" -m pip install --no-cache-dir --no-index --no-build-isolation --no-deps .
+npm ci --prefix vscode/test --cache "$test_dir/npm" --ignore-scripts --no-audit --no-fund
+xvfb-run -a node vscode/test/run-desktop.js
+```
+
+合成図面を Custom Text Editor で開き、Webview のフォームで図形追加と移動、VS Code の標準保存、タブを閉じて再度開いたときの座標を検証します。テスト用の公開コマンドや製品コードのフックは使いません。テレメトリと製品更新は一時プロファイルで無効にします。ダウンロード、プロファイル、テスト図面は一時領域に置き、キャッシュや成果物のアップロードは行いません。テストは Linux のフォーム操作に限り、他 OS、ドラッグ操作、外部変更との競合、VSIX 導入は別途確認が必要です。
+
+[VS Code の拡張テストガイド](https://code.visualstudio.com/api/working-with-extensions/testing-extension)・[Linux CI のガイド](https://code.visualstudio.com/api/working-with-extensions/continuous-integration)

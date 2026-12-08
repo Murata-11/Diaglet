@@ -4,3 +4,4 @@ __pycache__/
 build/
 dist/
 .diaglet-*.lock
+vscode/test/node_modules/

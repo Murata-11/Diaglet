@@ -45,3 +45,7 @@ PR #1 の `d9c903416128eb512812673c6a8266c008257c45` を基準に、別ブラン
 ## 品質チェックの足場
 
 PR #2 の `2c600dbf22d1ebad6558a8fe6ba4d0604873ce98` を基準に、[ローカル再現手順](docs/quality-checks.md)と GitHub Actions の3 OS 構成を追加。NFR-027・032・037・038 の Python 部分が対象。`python scripts/check.py` は Linux/Python 3.12 で26件成功し、Inkscape による PNG を実行した。一時ディレクトリへの wheel 導入、チェックアウト外からの SDK・CLI 起動と SVG 描画も成功した。Windows/macOS の実測は Actions の同じコマンドで確認する。VS Code 本体は当環境に見つからず、実機確認手順を記録した。必須チェック設定、VSIX、CI の残りの品質項目は未設定。
+
+## VS Code Desktop の検証導線
+
+PR #3 の `bb7ce079ef29598060f6963a59d49d4eb0ea748b` を基準に、AT-003 の Linux Desktop 検証を追加した。`vscode/test/` では合成図面を使い、Custom Text Editor の Webview で編集し、標準の保存コマンドを実行した後に閉じて再表示する。[前提と再現手順](docs/quality-checks.md#vs-code-desktop-の自動確認)を参照。独立した一時プロファイルと Ubuntu 標準ランナーを使用する。Windows/macOS の GUI、ドラッグ、外部編集との競合、VSIX は対象外。

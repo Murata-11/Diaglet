@@ -1,0 +1,8 @@
+{
+  "name": "diaglet-desktop-test",
+  "private": true,
+  "dependencies": {
+    "@vscode/test-electron": "2.5.2",
+    "playwright-core": "1.51.1"
+  }
+}
