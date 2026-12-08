@@ -38,17 +38,22 @@ def _viewport(bounds: list[Bounds], region: Bounds | None, padding: float, scale
     return (x - padding, y - padding, width, height), pixels_x, pixels_y
 
 
+def _scene(diagram: Diagram) -> tuple[dict, dict, list[Bounds]]:
+    data = diagram.to_dict()
+    shapes = data["shapes"]
+    paths = {item_id: route(connection, shapes) for item_id, connection in sorted(data["connections"].items())}
+    bounds = [shape_bounds(shape) for shape in shapes.values()]
+    bounds.extend((x, y, 0, 0) for points in paths.values() for x, y in points)
+    return shapes, paths, bounds
+
+
 def render_svg(diagram: Diagram, *, region: Bounds | None = None, padding: float = 16,
                scale: float = 1, background: str | None = None) -> bytes:
     """Render a validated diagram or a cropped region as self-contained SVG."""
     if background is not None and (type(background) is not str or not COLOR.fullmatch(background)):
         raise DiagramError("invalid_color", "/background", "Expected #RRGGBB or #RRGGBBAA")
 
-    data = diagram.to_dict()
-    shapes = data["shapes"]
-    paths = {item_id: route(connection, shapes) for item_id, connection in sorted(data["connections"].items())}
-    bounds = [shape_bounds(shape) for shape in shapes.values()]
-    bounds.extend((x, y, 0, 0) for points in paths.values() for x, y in points)
+    shapes, paths, bounds = _scene(diagram)
     viewport, pixels_x, pixels_y = _viewport(bounds, region, padding, scale)
     svg = ET.Element("svg", {
         "xmlns": "http://www.w3.org/2000/svg",
@@ -111,6 +116,10 @@ def render_png(diagram: Diagram, *, region: Bounds | None = None, padding: float
                scale: float = 1, background: str | None = None) -> bytes:
     """Rasterize SDK-generated SVG with a local Inkscape executable."""
     svg = render_svg(diagram, region=region, padding=padding, scale=scale, background=background)
+    return _rasterize_svg(svg)
+
+
+def _rasterize_svg(svg: bytes) -> bytes:
     executable = shutil.which("inkscape")
     if executable is None:
         raise DiagramError("renderer_unavailable", "", "PNG rendering requires Inkscape on PATH")

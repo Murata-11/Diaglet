@@ -89,7 +89,7 @@ class DiagramEditor {
         await refresh();
         return;
       }
-      if (disposed || editing || !['edit', 'reviewCompare', 'reviewApply'].includes(message.type)) {
+      if (disposed || editing || !['edit', 'reviewCompare', 'reviewApply', 'reviewFilter'].includes(message.type)) {
         return;
       }
       editing = true;
@@ -99,13 +99,17 @@ class DiagramEditor {
           return;
         }
         await document.enqueue(async () => {
+          if (message.type === 'reviewFilter') {
+            await review.visual(message.id, message.filter);
+            return;
+          }
           if (message.type === 'edit' && message.version !== document.version) {
             status('The document changed. Review the latest preview before retrying.');
             return;
           }
           const before = document.text;
           const after = message.type === 'reviewApply'
-            ? await review.apply(message.id, message.selected)
+            ? await review.apply(message.id, message.selected, message.filter)
             : (await core({ document: before, edit: message.edit })).document;
           if (message.type === 'reviewApply' && !disposed) {
             void webview.postMessage({ type: 'reviewApplied' });
@@ -194,8 +198,20 @@ class DiagramEditor {
   <button id="review-compare" type="button">Compare Saved Diagram…</button>
   <p id="review-status" role="status" hidden></p>
   <div id="review-results" hidden>
+    <label for="review-filter">Change type</label>
+    <select id="review-filter">
+      <option value="all">All changes</option>
+      <option value="add">Added</option>
+      <option value="remove">Removed</option>
+      <option value="modify">Modified</option>
+    </select>
+    <p id="review-selection" role="status"></p>
+    <figure>
+      <figcaption>Visual diff · before and after</figcaption>
+      <img id="review-visual" alt="Before and after with changes highlighted" hidden>
+    </figure>
     <ul id="review-changes"></ul>
-    <button id="review-apply" type="button" disabled>Apply Selected to Preview</button>
+    <button id="review-apply" type="button" disabled>Apply Visible Selection to Preview</button>
   </div>
 </section>
 <img id="preview" alt="Diagram preview" hidden>

@@ -13,6 +13,7 @@ from .errors import DiagramError
 from .render import render_svg
 from .storage import MAX_DOCUMENT_BYTES, _read_document, dumps, loads, save
 from .validation import object_fields
+from .visual_diff import _render_review, review_rows
 
 MAX_REQUEST_BYTES = 6 * MAX_DOCUMENT_BYTES + 4096
 
@@ -26,26 +27,42 @@ def _local_path(name: Any, field: str) -> str:
 def _review_request(request: dict[str, Any]) -> dict[str, Any]:
     operation = request["review"]
     required = {"review", "base", "target", "base_revision"}
+    if operation in ("apply", "visual"):
+        required |= {"target_revision"}
     if operation == "apply":
-        required |= {"target_revision", "selected"}
+        required |= {"selected"}
+    elif operation == "visual":
+        required |= {"filter"}
     elif operation != "compare":
         raise DiagramError("invalid_request", "/review", "Unsupported review operation")
-    object_fields(request, required, set(), "")
+    object_fields(request, required, {"filter"} if operation == "apply" else set(), "")
     _, before, base_revision = _read_document(_local_path(request["base"], "/base"))
     if base_revision.hex() != request["base_revision"]:
         raise DiagramError("stale_base", "/base", "The base file changed. Reload it before reviewing.")
     _, after, target_revision = _read_document(_local_path(request["target"], "/target"))
-    if operation == "apply" and target_revision.hex() != request["target_revision"]:
+    if operation != "compare" and target_revision.hex() != request["target_revision"]:
         raise DiagramError("stale_target", "/target", "The comparison file changed. Compare it again.")
-    base = loads(before)
-    diff = compare(base, loads(after))
-    if operation == "compare":
-        return {**diff.to_dict(), "target_revision": target_revision.hex()}
+    base, target = loads(before), loads(after)
+    diff = compare(base, target)
+    filter_value = request.get("filter", "all")
+    rows = review_rows(diff, filter_value)
+    if operation in ("compare", "visual"):
+        svg = _render_review(base, target, rows)
+        visual = {"visual": base64.b64encode(svg).decode("ascii")}
+        if operation == "visual":
+            return visual
+        return {**diff.to_dict(), **visual, "target_revision": target_revision.hex()}
 
     selection = request["selected"]
     if type(selection) is not list or not selection or any(type(key) is not list for key in selection):
         raise DiagramError("invalid_selection", "/selected", "Select one or more changes")
-    return {"document": dumps(apply_changes(base, diff, (tuple(key) for key in selection)))}
+    keys = [tuple(key) for key in selection]
+    if filter_value != "all":
+        visible = {(row["collection"], row["id"]) for row in rows}
+        if any(len(key) != 2 or any(type(part) is not str for part in key) or key not in visible
+               for key in keys):
+            raise DiagramError("hidden_selection", "/selected", "Apply only changes visible under the current filter")
+    return {"document": dumps(apply_changes(base, diff, keys))}
 
 
 def _file_request(request: dict[str, Any]) -> dict[str, Any]:

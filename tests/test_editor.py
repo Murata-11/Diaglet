@@ -61,6 +61,9 @@ class EditorFileTest(unittest.TestCase):
             self.assertEqual([(row["id"], row["operation"]) for row in review["changes"]],
                              [("a", "modify"), ("b", "remove"), ("c", "add"), ("link", "remove")])
             apply = {**request, "review": "apply", "target_revision": review["target_revision"]}
+            with self.assertRaises(DiagramError) as hidden:
+                handle_request({**apply, "filter": "modify", "selected": [["shapes", "c"]]})
+            self.assertEqual(hidden.exception.code, "hidden_selection")
             with self.assertRaises(DiagramError) as reference:
                 handle_request({**apply, "selected": [["shapes", "b"]]})
             self.assertEqual(reference.exception.code, "missing_reference")
