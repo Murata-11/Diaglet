@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Diaglet diagram version 1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "shapes", "connections"],
+  "properties": {
+    "version": { "type": "integer", "const": 1 },
+    "shapes": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/id" },
+      "additionalProperties": { "$ref": "#/$defs/shape" }
+    },
+    "connections": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/id" },
+      "additionalProperties": { "$ref": "#/$defs/connection" }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}(?![\\s\\S])"
+    },
+    "coordinate": { "type": "number", "minimum": -1000000, "maximum": 1000000 },
+    "size": { "type": "number", "minimum": 0.001, "maximum": 1000000 },
+    "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}(?:[0-9a-fA-F]{2})?(?![\\s\\S])" },
+    "style": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "fill": { "$ref": "#/$defs/color" },
+        "stroke": { "$ref": "#/$defs/color" },
+        "stroke_width": { "type": "number", "minimum": 0, "maximum": 256 },
+        "opacity": { "type": "number", "minimum": 0, "maximum": 1 },
+        "font_size": { "type": "number", "minimum": 0, "maximum": 256 }
+      }
+    },
+    "shape": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "geometry"],
+      "properties": {
+        "kind": { "enum": ["rectangle", "ellipse"] },
+        "geometry": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["x", "y", "width", "height"],
+          "properties": {
+            "x": { "$ref": "#/$defs/coordinate" },
+            "y": { "$ref": "#/$defs/coordinate" },
+            "width": { "$ref": "#/$defs/size" },
+            "height": { "$ref": "#/$defs/size" }
+          }
+        },
+        "label": { "type": "string" },
+        "metadata": true,
+        "style": { "$ref": "#/$defs/style" }
+      }
+    },
+    "connection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "target"],
+      "properties": {
+        "source": { "$ref": "#/$defs/id" },
+        "target": { "$ref": "#/$defs/id" },
+        "waypoints": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/coordinate" },
+            "minItems": 2,
+            "maxItems": 2
+          }
+        }
+      }
+    }
+  }
+}

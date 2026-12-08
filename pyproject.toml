@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "diaglet"
+version = "0.1.0"
+description = "Local diagram editing and observation"
+requires-python = ">=3.10"
+
+[tool.setuptools]
+packages = ["diaglet"]
+
+[project.scripts]
+diaglet = "diaglet.__main__:main"
