@@ -9,12 +9,9 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
-VSCE_PACKAGE = "@vscode/vsce@3.6.0"
+TOOL_FILES = ROOT / "scripts" / "vsix-package"
 LOCAL_PUBLISHER = "diaglet-local"
 RUNTIME_FILES = ("bridge.js", "document.js", "extension.js", "review.js")
-GENERATED_ENTRIES = {
-    "extension.vsixmanifest", "[content_types].xml", "extension/package.json", "extension/readme.md",
-}
 ZIP_EPOCH = (1980, 1, 1, 0, 0, 0)
 
 
@@ -26,6 +23,14 @@ def package(output: Path) -> None:
         temporary = Path(directory)
         stage = temporary / "extension"
         stage.mkdir()
+        tools = temporary / "tools"
+        tools.mkdir()
+        for name in ("package.json", "package-lock.json"):
+            shutil.copyfile(TOOL_FILES / name, tools / name)
+        subprocess.run([
+            npm, "ci", "--ignore-scripts", "--no-audit", "--no-fund",
+            "--cache", str(temporary / "npm-cache"),
+        ], cwd=tools, check=True)
         source = ROOT / "vscode"
         manifest = json.loads((source / "package.json").read_text(encoding="utf-8"))
         manifest["publisher"] = LOCAL_PUBLISHER
@@ -38,9 +43,8 @@ def package(output: Path) -> None:
 
         artifact = temporary / "diaglet-local.vsix"
         subprocess.run([
-            npm, "exec", "--yes", "--ignore-scripts", "--no-audit", "--no-fund",
-            "--cache", str(temporary / "npm-cache"), "--package", VSCE_PACKAGE, "--",
-            "vsce", "package", "--no-dependencies", "--allow-missing-repository",
+            str(tools / "node_modules" / ".bin" / "vsce"), "package",
+            "--no-dependencies", "--allow-missing-repository",
             "--out", str(artifact),
         ], cwd=stage, check=True)
 
@@ -57,9 +61,11 @@ def package(output: Path) -> None:
                 result.comment = archive.comment
                 for entry in archive.infolist():
                     data = archive.read(entry)
-                    if entry.filename.lower() in GENERATED_ENTRIES:
-                        entry.date_time = ZIP_EPOCH
+                    entry.date_time = ZIP_EPOCH
                     result.writestr(entry, data)
+            with ZipFile(normalized) as result:
+                if result.namelist() != archive.namelist() or result.testzip() is not None:
+                    raise RuntimeError("Normalized VSIX content changed")
         output.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(normalized, output)
         print(f"Verified {LOCAL_PUBLISHER}.{manifest['name']} {manifest['version']} at {output}")
