@@ -92,8 +92,8 @@ def validate(data: Any) -> None:
         object_fields(geometry, {"x", "y", "width", "height"}, set(), f"{path}/geometry")
         for key, value in geometry.items():
             number(value, f"{path}/geometry/{key}")
-            if key in {"width", "height"} and value <= 0:
-                raise DiagramError("invalid_size", f"{path}/geometry/{key}", "Size must be positive")
+            if key in {"width", "height"} and value < 0.001:
+                raise DiagramError("invalid_size", f"{path}/geometry/{key}", "Size must be at least 0.001 document units")
         if "label" in shape:
             text(shape["label"], f"{path}/label")
         if "style" in shape:
