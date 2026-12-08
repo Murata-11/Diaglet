@@ -347,6 +347,62 @@ save(diagram, filename)
     assert.deepEqual(selectionSaved.connections, selectionBase.connections);
     console.log('Selected and toggled two canvas shapes without dirtying; moved both with one undo and preserved the third shape and route');
 
+    const overlay = selectionFrame.locator('#selection-overlay');
+    const overlayBox = await overlay.boundingBox();
+    const viewWidth = Number((await overlay.getAttribute('viewBox')).split(/\s+/)[2]);
+    const pixelsPerUnit = overlayBox.width / viewWidth;
+    const diagramDx = Math.max(24, Math.ceil(12 / pixelsPerUnit));
+    const screenDx = diagramDx * pixelsPerUnit;
+    const pointer = selectionFrame.page().mouse;
+    const shapeX = async (id) => Number(await hotspot(id).getAttribute('x'));
+    const grabA = async () => {
+      const box = await hotspot('a').boundingBox();
+      const origin = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      await pointer.move(origin.x, origin.y);
+      await pointer.down();
+      return origin;
+    };
+    const origin = await grabA();
+    await pointer.move(origin.x + screenDx, origin.y, { steps: 5 });
+    const previewDelta = Number((await hotspot('a').getAttribute('transform')).match(/translate\(([-\d.]+)/)[1]);
+    assert.ok(Math.abs(previewDelta - diagramDx) < 0.01);
+    assert.equal(await hotspot('b').getAttribute('transform'), await hotspot('a').getAttribute('transform'));
+    assert.equal(await hotspot('c').getAttribute('transform'), null);
+    await pointer.up();
+    await waitFor('the direct drag to move both selected shapes', async () => (
+      Math.abs(await shapeX('a') - (1 + previewDelta)) < 0.01
+      && Math.abs(await shapeX('b') - (151 + previewDelta)) < 0.01
+    ));
+    assert.match(await selectionFrame.locator('#selection-status').textContent(), /2 selected/);
+    assert.equal(await shapeX('c'), 300);
+    await vscode.commands.executeCommand('undo');
+    await waitFor('one undo to restore the direct drag', async () => (
+      await shapeX('a') === 1 && await shapeX('b') === 151
+    ));
+    await vscode.commands.executeCommand('redo');
+    await waitFor('one redo to restore the direct drag', async () => (
+      Math.abs(await shapeX('a') - (1 + previewDelta)) < 0.01
+      && Math.abs(await shapeX('b') - (151 + previewDelta)) < 0.01
+    ));
+    await vscode.commands.executeCommand('workbench.action.files.save');
+    const draggedText = await fs.readFile(selectionPath, 'utf8');
+    const dragged = JSON.parse(draggedText);
+    assert.ok(Math.abs(dragged.shapes.a.geometry.x - (1 + previewDelta)) < 0.01);
+    assert.ok(Math.abs(dragged.shapes.b.geometry.x - (151 + previewDelta)) < 0.01);
+    assert.deepEqual(dragged.shapes.c, selectionBase.shapes.c);
+    assert.deepEqual(dragged.connections, selectionBase.connections);
+
+    const canceledOrigin = await grabA();
+    await pointer.move(canceledOrigin.x + screenDx, canceledOrigin.y, { steps: 5 });
+    await canvas.focus();
+    await canvas.press('Escape');
+    await pointer.move(canceledOrigin.x, canceledOrigin.y);
+    await pointer.up();
+    assert.match(await selectionFrame.locator('#selection-status').textContent(), /2 selected/);
+    assert.equal(vscode.window.tabGroups.activeTabGroup.activeTab.isDirty, false);
+    assert.equal(await fs.readFile(selectionPath, 'utf8'), draggedText);
+    console.log('Dragged two selected shapes at the measured canvas scale, restored them with one undo, and canceled a later drag without changing the saved diagram');
+
   } finally {
     await browser.close();
   }

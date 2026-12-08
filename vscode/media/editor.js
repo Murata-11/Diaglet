@@ -16,6 +16,8 @@ const selection = new ShapeSelection();
 const ids = document.querySelector('#shape-ids');
 let version = null;
 let editing = false;
+let drag = null;
+let suppressClickFor = null;
 let reviewId = null;
 const reviewChanges = input('review-changes');
 const reviewApply = input('review-apply');
@@ -85,6 +87,7 @@ function showShapeTargets(shapes, viewBox) {
 }
 
 function activateShape(id, event) {
+  if (drag) return;
   if (selection.activate(id, event.shiftKey || event.ctrlKey || event.metaKey)) {
     showSelection();
   }
@@ -97,9 +100,107 @@ function canvasKeyTarget(event) {
     && !target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
 }
 
+function diagramPoint(event) {
+  const matrix = overlay.getScreenCTM();
+  return matrix && new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+}
+
+function clearDragPreview() {
+  for (const target of overlay.querySelectorAll('[data-shape-id]')) {
+    target.removeAttribute('transform');
+  }
+  showSelection();
+}
+
+function suppressDragClick(pointerId, awaitingUp = false) {
+  suppressClickFor = { pointerId, awaitingUp };
+}
+
+function cancelDrag() {
+  if (!drag) return;
+  const { target, pointerId, started } = drag;
+  drag = null;
+  if (started) suppressDragClick(pointerId, true);
+  if (target.hasPointerCapture(pointerId)) target.releasePointerCapture(pointerId);
+  clearDragPreview();
+}
+
+overlay.addEventListener('pointerdown', (event) => {
+  if (!drag) suppressClickFor = null;
+  const target = event.target.closest('[data-shape-id]');
+  if (!target || drag || editing || version === null || event.button !== 0 || !event.isPrimary
+      || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
+  const start = diagramPoint(event);
+  if (!start) return;
+  drag = { target, id: target.dataset.shapeId, pointerId: event.pointerId,
+    clientX: event.clientX, clientY: event.clientY, start, dx: 0, dy: 0,
+    started: false, version };
+  target.setPointerCapture(event.pointerId);
+});
+
+function updateDragPosition(event) {
+  if (!drag || event.pointerId !== drag.pointerId) return;
+  if (!drag.started && Math.hypot(event.clientX - drag.clientX, event.clientY - drag.clientY) < 4) return;
+  const point = diagramPoint(event);
+  if (!point) return;
+  if (!drag.started) {
+    drag.started = true;
+    if (!selection.selected.has(drag.id)) {
+      selection.activate(drag.id);
+      showSelection();
+    }
+    drag.ids = selection.ids();
+  }
+  drag.dx = Math.round((point.x - drag.start.x) * 1000) / 1000;
+  drag.dy = Math.round((point.y - drag.start.y) * 1000) / 1000;
+  for (const target of overlay.querySelectorAll('[data-shape-id]')) {
+    if (drag.ids.includes(target.dataset.shapeId)) {
+      target.setAttribute('transform', `translate(${drag.dx} ${drag.dy})`);
+    }
+  }
+}
+
+overlay.addEventListener('pointermove', updateDragPosition);
+
+overlay.addEventListener('pointerup', (event) => {
+  if (!drag || event.pointerId !== drag.pointerId) return;
+  updateDragPosition(event);
+  const completed = drag;
+  drag = null;
+  if (completed.target.hasPointerCapture(completed.pointerId)) {
+    completed.target.releasePointerCapture(completed.pointerId);
+  }
+  if (!completed.started) return;
+  suppressDragClick(completed.pointerId);
+  if (editing || version !== completed.version || (!completed.dx && !completed.dy)) {
+    clearDragPreview();
+    return;
+  }
+  editing = true;
+  updateControls();
+  vscode.postMessage({ type: 'edit', version: completed.version,
+    edit: { operation: 'move_many', ids: completed.ids, dx: completed.dx, dy: completed.dy } });
+});
+
+overlay.addEventListener('pointercancel', (event) => {
+  if (drag && event.pointerId === drag.pointerId) cancelDrag();
+});
+overlay.addEventListener('lostpointercapture', (event) => {
+  if (drag && event.pointerId === drag.pointerId) cancelDrag();
+});
+window.addEventListener('pointerup', (event) => {
+  if (suppressClickFor?.pointerId === event.pointerId) suppressClickFor.awaitingUp = false;
+}, { capture: true });
+
 overlay.addEventListener('click', (event) => {
   const target = event.target.closest('[data-shape-id]');
   if (target) {
+    if (suppressClickFor && !suppressClickFor.awaitingUp
+        && (event.pointerId === suppressClickFor.pointerId
+          || ((event.pointerId === undefined || event.pointerId < 0) && event.detail > 0))) {
+      suppressClickFor = null;
+      return;
+    }
     activateShape(target.dataset.shapeId, event);
     canvas.focus({ preventScroll: true });
   }
@@ -119,6 +220,13 @@ shapeSelection.addEventListener('click', (event) => {
 });
 window.addEventListener('keydown', (event) => {
   if (!canvasKeyTarget(event)) return;
+  if (drag) {
+    if (event.key === 'Escape') {
+      cancelDrag();
+      event.preventDefault();
+    }
+    return;
+  }
   if (event.key === 'Escape' && selection.ids().length) {
     selection.clear();
     showSelection();
@@ -257,6 +365,7 @@ form.addEventListener('submit', (event) => {
 
 window.addEventListener('message', ({ data }) => {
   if (data.type === 'preview') {
+    cancelDrag();
     version = data.version;
     preview.src = `data:image/svg+xml;base64,${data.image}`;
     preview.hidden = false;
@@ -281,6 +390,7 @@ window.addEventListener('message', ({ data }) => {
     showReview({ changes: [] });
     showReviewStatus('Selected changes applied to the preview. Save to write the file.');
   } else if (data.type === 'previewError') {
+    cancelDrag();
     version = null;
     preview.hidden = true;
     canvas.hidden = true;
@@ -293,6 +403,7 @@ window.addEventListener('message', ({ data }) => {
     status.textContent = data.text;
   } else if (data.type === 'editEnded') {
     editing = false;
+    clearDragPreview();
   }
   updateControls();
 });
