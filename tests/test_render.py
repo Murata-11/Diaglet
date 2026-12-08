@@ -9,8 +9,8 @@ from tempfile import TemporaryDirectory
 import unittest
 from xml.etree import ElementTree as ET
 
-from diaglet import Diagram, DiagramError, dumps, save
-from diaglet.geometry import observe
+from diaglet import Diagram, DiagramError, dumps, load, save
+from diaglet.geometry import observe, search_connections, search_shapes
 from diaglet.render import render_png, render_svg
 
 NS = {"svg": "http://www.w3.org/2000/svg"}
@@ -26,6 +26,48 @@ def diagram_with_overlap() -> Diagram:
 
 
 class ObservationTest(unittest.TestCase):
+    def test_exact_search_is_sorted_read_only_and_sees_unsaved_changes(self):
+        diagram = Diagram()
+        for shape_id, x, kind, label in (("z", 0, "rectangle", "共有"),
+                                         ("a", 50, "rectangle", "共有"),
+                                         ("m", 100, "ellipse", "別")):
+            diagram.add_shape(shape_id, kind=kind, x=x, y=0, width=20, height=20, label=label)
+        diagram.connect("z_line", "z", "m")
+        diagram.connect("a_line", "a", "m")
+        self.assertEqual(search_shapes(diagram), ["a", "m", "z"])
+        self.assertEqual(search_shapes(diagram, label="共有"), ["a", "z"])
+        self.assertEqual(search_shapes(diagram, kind="rectangle", label="共有"), ["a", "z"])
+        self.assertEqual(search_shapes(diagram, id="a", kind="rectangle", label="共有"), ["a"])
+        self.assertEqual(search_shapes(diagram, id="a", kind="ellipse"), [])
+        self.assertEqual(search_shapes(diagram, id="missing"), [])
+        self.assertEqual(search_connections(diagram), ["a_line", "z_line"])
+        self.assertEqual(search_connections(diagram, target="m"), ["a_line", "z_line"])
+        self.assertEqual(search_connections(diagram, id="a_line", source="a", target="m"), ["a_line"])
+        self.assertEqual(search_connections(diagram, source="a", target="z"), [])
+        self.assertEqual(search_connections(diagram, source="missing"), [])
+        self.assertEqual(search_connections(diagram, id="missing"), [])
+        for search, filters, code in ((search_shapes, {"kind": "triangle"}, "unknown_kind"),
+                                      (search_shapes, {"label": 3}, "invalid_text"),
+                                      (search_connections, {"source": "bad/id"}, "invalid_id")):
+            with self.subTest(filters=filters), self.assertRaises(DiagramError) as error:
+                search(diagram, **filters)
+            self.assertEqual(error.exception.code, code)
+
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "search.diaglet"
+            save(diagram, path)
+            disk = path.read_bytes()
+            working = load(path)
+            working.set_label("a", "未保存")
+            before = dumps(working)
+            revision = dict(working._file_revisions)
+            self.assertEqual(search_shapes(working, label="未保存"), ["a"])
+            self.assertEqual(search_shapes(working, label="共有"), ["z"])
+            self.assertEqual(search_connections(working, target="m"), ["a_line", "z_line"])
+            self.assertEqual(dumps(working), before)
+            self.assertEqual(working._file_revisions, revision)
+            self.assertEqual(path.read_bytes(), disk)
+
     def test_observation_is_detached_and_reports_bounds_routes_and_overlap(self):
         diagram = diagram_with_overlap()
         before = dumps(diagram)

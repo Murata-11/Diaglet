@@ -4,9 +4,40 @@ import math
 from typing import Any
 
 from .core import Diagram
+from .errors import DiagramError
+from .validation import KINDS, identifier, text
 
 Point = tuple[float, float]
 Bounds = tuple[float, float, float, float]
+
+
+def search_shapes(diagram: Diagram, *, id: str | None = None, kind: str | None = None,
+                  label: str | None = None) -> list[str]:
+    """Return matching shape IDs in stable order; filters are exact and combined with AND."""
+    if id is not None:
+        identifier(id, "/search/shapes/id")
+    if kind is not None and (type(kind) is not str or kind not in KINDS):
+        raise DiagramError("unknown_kind", "/search/shapes/kind", "Unsupported shape kind")
+    if label is not None:
+        text(label, "/search/shapes/label")
+    shapes = diagram.to_dict()["shapes"]
+    return [shape_id for shape_id in sorted(shapes)
+            if (id is None or shape_id == id)
+            and (kind is None or shapes[shape_id]["kind"] == kind)
+            and (label is None or shapes[shape_id].get("label") == label)]
+
+
+def search_connections(diagram: Diagram, *, id: str | None = None,
+                       source: str | None = None, target: str | None = None) -> list[str]:
+    """Return matching connection IDs in stable order; filters are exact and combined with AND."""
+    for field, value in (("id", id), ("source", source), ("target", target)):
+        if value is not None:
+            identifier(value, f"/search/connections/{field}")
+    connections = diagram.to_dict()["connections"]
+    return [connection_id for connection_id in sorted(connections)
+            if (id is None or connection_id == id)
+            and (source is None or connections[connection_id]["source"] == source)
+            and (target is None or connections[connection_id]["target"] == target)]
 
 
 def shape_bounds(shape: dict[str, Any]) -> Bounds:
