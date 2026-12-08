@@ -333,7 +333,18 @@ save(diagram, filename)
     await vscode.commands.executeCommand('diaglet.validateDocument');
     await waitFor('the problem before closing the document', () =>
       vscode.languages.getDiagnostics(closedUri).some((diagnostic) => diagnostic.source === 'Diaglet'));
-    await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+    const textTabs = () => vscode.window.tabGroups.all.flatMap((group) => group.tabs)
+      .filter((tab) => tab.input instanceof vscode.TabInputText &&
+        tab.input.uri.toString() === closedUri.toString());
+    assert.equal(textTabs().length, 1);
+    await vscode.window.showTextDocument(closedDocument, { viewColumn: vscode.ViewColumn.Beside, preview: false });
+    await waitFor('both split text tabs', () => textTabs().length === 2);
+    assert.equal(await vscode.window.tabGroups.close(textTabs()[1]), true);
+    await waitFor('one remaining text tab', () => textTabs().length === 1);
+    assert.equal(vscode.languages.getDiagnostics(closedUri)
+      .some((diagnostic) => diagnostic.source === 'Diaglet'), true);
+    assert.equal(await vscode.window.tabGroups.close(textTabs()[0]), true);
+    await waitFor('both text tabs to close', () => textTabs().length === 0);
     await waitFor('the old problem to clear after closing', () =>
       !vscode.languages.getDiagnostics(closedUri).some((diagnostic) => diagnostic.source === 'Diaglet'));
     assert.equal(await fs.readFile(closedPath, 'utf8'), brokenText);

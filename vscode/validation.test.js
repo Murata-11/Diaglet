@@ -24,7 +24,12 @@ function harness(text) {
   };
   const listeners = {};
   let command;
+  class TabInputText { constructor(uri) { this.uri = uri; } }
+  const tab = { input: new TabInputText(uri) };
+  const tabGroups = { all: [{ tabs: [tab] }],
+    onDidChangeTabs(listener) { listeners.tabs = listener; return { dispose() {} }; } };
   const vscode = {
+    TabInputText,
     Position: class { constructor(line, character) { this.line = line; this.character = character; } },
     Range: class { constructor(start, end) { this.start = start; this.end = end; } },
     Diagnostic: class {
@@ -44,6 +49,7 @@ function harness(text) {
       onDidCloseTextDocument(listener) { listeners.close = listener; return { dispose() {} }; },
     },
     window: {
+      tabGroups,
       activeTextEditor: { document },
       showErrorMessage(message) { messages.push(['error', message]); },
       showInformationMessage(message) { messages.push(['info', message]); },
@@ -55,7 +61,7 @@ function harness(text) {
     return pending.promise;
   };
   registerValidation(vscode, core);
-  return { vscode, document, requests, messages, entries, command: () => command(), listeners };
+  return { vscode, document, requests, messages, entries, command: () => command(), listeners, tab, tabGroups };
 }
 
 test('explicit validation maps Python code points to the unsaved UTF-16 document', async () => {
@@ -125,5 +131,43 @@ test('editing, closing, and same-version retries discard obsolete diagnostics', 
   }));
   await closing;
   assert.equal(testCase.entries.size, 0);
+  assert.equal(testCase.document.isDirty, true);
+});
+
+test('tab switch and partial split close retain diagnostics; final tab close invalidates pending results', async () => {
+  const testCase = harness('{broken');
+  const uri = testCase.document.uri.toString();
+  const first = testCase.command();
+  testCase.requests[0].reject(Object.assign(new Error('Broken'), {
+    code: 'invalid_json', line: 1, column: 2,
+  }));
+  await first;
+  assert.equal(testCase.entries.get(uri).length, 1);
+
+  testCase.listeners.tabs({ closed: [] }); // Switching active tabs is not a close.
+  assert.equal(testCase.entries.get(uri).length, 1);
+  const split = { input: new testCase.vscode.TabInputText(testCase.document.uri) };
+  testCase.tabGroups.all.push({ tabs: [split] });
+  testCase.tabGroups.all[0].tabs = [];
+  testCase.listeners.tabs({ closed: [testCase.tab] });
+  assert.equal(testCase.entries.get(uri).length, 1);
+
+  const pending = testCase.command();
+  testCase.tabGroups.all[1].tabs = [];
+  testCase.listeners.tabs({ closed: [split] }); // Model remains alive.
+  assert.equal(testCase.entries.size, 0);
+  const reopened = { input: new testCase.vscode.TabInputText(testCase.document.uri) };
+  testCase.tabGroups.all[0].tabs = [reopened];
+  const current = testCase.command();
+  testCase.requests[2].reject(Object.assign(new Error('Current'), {
+    code: 'invalid_json', line: 1, column: 5,
+  }));
+  await current;
+  assert.equal(testCase.entries.get(uri)[0].range.start.character, 4);
+  testCase.requests[1].reject(Object.assign(new Error('Closed tab'), {
+    code: 'invalid_json', line: 1, column: 2,
+  }));
+  await pending;
+  assert.equal(testCase.entries.get(uri)[0].range.start.character, 4);
   assert.equal(testCase.document.isDirty, true);
 });

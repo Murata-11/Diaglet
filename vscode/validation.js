@@ -30,6 +30,19 @@ function registerValidation(vscode, core) {
       diagnostics.delete(document.uri);
     }
   });
+  const tabs = vscode.window.tabGroups.onDidChangeTabs(({ closed }) => {
+    for (const tab of closed) {
+      if (!(tab.input instanceof vscode.TabInputText)) continue;
+      const uri = tab.input.uri;
+      const uriKey = uri.toString();
+      const stillOpen = vscode.window.tabGroups.all.some((group) => group.tabs.some((other) =>
+        other.input instanceof vscode.TabInputText && other.input.uri.toString() === uriKey));
+      if (!stillOpen) {
+        states.delete(uriKey);
+        diagnostics.delete(uri);
+      }
+    }
+  });
   const command = vscode.commands.registerCommand('diaglet.validateDocument', async () => {
     const document = vscode.window.activeTextEditor?.document;
     if (!document?.uri.path.toLowerCase().endsWith('.diaglet')) {
@@ -66,7 +79,7 @@ function registerValidation(vscode, core) {
       diagnostics.set(document.uri, [diagnostic]);
     }
   });
-  return [diagnostics, change, close, command];
+  return [diagnostics, change, close, tabs, command];
 }
 
 module.exports = { parserPosition, registerValidation };
