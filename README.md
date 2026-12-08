@@ -73,3 +73,5 @@ VS Code では、保存済みの図面を開き **Compare Saved Diagram…** か
 変更レビューの **Change type** で一覧とビジュアル差分の強調を追加・削除・変更に絞れます。ビジュアル差分は通常プレビューの上に変更前後を並べ、同じ座標範囲、色、線種、凡例で比較できます。非表示になったチェックは表示を戻すと残っています。**Apply Visible Selection to Preview** が適用するのは、表示中のチェック済み変更だけです。
 
 SDK では `diaglet.visual_diff.render_diff_svg(before, after)` と `render_diff_png(before, after)` が画像バイト列を返します。絞り込みは `operation="add"`、`"remove"`、`"modify"` を指定します。PNG はローカルの Inkscape を使用します。
+
+保存済み作業図面を過去の Git 版と比較するには **Compare with Git Commit…** を使い、`HEAD` またはローカルのコミット ID を入力します。対象は同じリポジトリ相対パスの図面です。表示された完全なコミット ID が適用やフィルター切り替えでも使われます。Git は `--no-lazy-fetch` 対応版が必要です。ローカルにコミットや図面の内容がなければエラーを表示します。

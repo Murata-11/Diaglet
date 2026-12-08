@@ -241,6 +241,56 @@ save(diagram, filename)
     assert.equal(await apply.isDisabled(), true);
     console.log('Reviewed visual diff, rejected a dangling connection, excluded a hidden selection, and re-compared');
 
+    await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+    const gitDir = await fs.mkdtemp(path.join(path.dirname(uri.fsPath), 'synthetic-git-'));
+    const gitPath = path.join(gitDir, 'git-review.diaglet');
+    const gitEnvironment = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
+    const git = (...args) => exec('git', [
+      '-c', 'user.email=diaglet@example.invalid', '-c', 'user.name=Diaglet Fixture',
+      '-c', 'commit.gpgSign=false', ...args,
+    ], {
+      cwd: gitDir,
+      env: { ...gitEnvironment, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_ALLOW_PROTOCOL: '' },
+    });
+    await git('init', '--template=');
+    await fs.writeFile(gitPath, proposal);
+    await git('add', '--', 'git-review.diaglet');
+    await git('commit', '--no-verify', '-m', 'Synthetic diagram');
+    const commit = (await git('rev-parse', 'HEAD')).stdout.trim();
+    await fs.writeFile(gitPath, original);
+    await vscode.commands.executeCommand('vscode.openWith', vscode.Uri.file(gitPath), 'diaglet.diagramEditor');
+    const gitFrame = await editorFrame(browser);
+    await gitFrame.getByRole('button', { name: 'Compare with Git Commit…' }).click();
+    const revision = gitFrame.page().locator('.quick-input-widget:visible input').first();
+    await revision.press('Enter', { timeout: 10000 }); // HEAD resolves to the synthetic commit.
+    await waitFor('the resolved Git commit and its differences', async () => (
+      (await gitFrame.locator('#review-status').textContent()).includes(commit)
+      && await gitFrame.locator('#review-changes li').count() === 4
+    ));
+    const gitImage = gitFrame.getByRole('img', { name: 'Before and after with changes highlighted' });
+    await gitImage.waitFor({ state: 'visible', timeout: 10000 });
+    assert.equal(await fs.readFile(gitPath, 'utf8'), original);
+
+    if (process.env.DIAGLET_TEST_SCREENSHOT) {
+      await vscode.commands.executeCommand('notifications.clearAll');
+      await gitFrame.page().locator('.notifications-toasts').waitFor({ state: 'hidden', timeout: 5000 });
+      await gitFrame.page().screenshot({ path: process.env.DIAGLET_TEST_SCREENSHOT });
+    }
+    await gitFrame.getByRole('checkbox', { name: 'shapes / a / modify' }).check();
+    await gitFrame.getByRole('button', { name: 'Apply Visible Selection to Preview' }).click();
+    await waitFor('the chosen Git change in the preview', async () => (
+      (await diagramImage(gitFrame)).includes('Selected update')
+    ));
+    assert.equal(await fs.readFile(gitPath, 'utf8'), original);
+    assert.doesNotMatch(await diagramImage(gitFrame), /Unselected/);
+    await vscode.commands.executeCommand('workbench.action.files.save');
+    const gitApproved = JSON.parse(await fs.readFile(gitPath, 'utf8'));
+    assert.deepEqual(gitApproved, { ...reviewBase, shapes: { a: reviewTarget.shapes.a, b: reviewBase.shapes.b } });
+    assert.equal((await git('rev-parse', 'HEAD')).stdout.trim(), commit);
+    assert.equal((await git('show', 'HEAD:git-review.diaglet')).stdout, proposal);
+    console.log('Compared the saved working diagram with a pinned Git commit and saved only the selected change');
+
+
 
   } finally {
     await browser.close();

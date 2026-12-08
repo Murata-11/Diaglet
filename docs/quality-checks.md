@@ -49,3 +49,5 @@ xvfb-run -a node vscode/test/run-desktop.js
 公式パッケージ等で VS Code Desktop を用意済みの場合、`DIAGLET_VSCODE_EXECUTABLE` に VS Code の実行ファイルの絶対パスを指定できます。一時プロファイルと合成図面は通常の実行と同じです。
 
 [VS Code の拡張テストガイド](https://code.visualstudio.com/api/working-with-extensions/testing-extension)・[Linux CI のガイド](https://code.visualstudio.com/api/working-with-extensions/continuous-integration)
+
+Git レビューのテストには `--no-lazy-fetch` 対応の Git を PATH に置きます。Python テストと Desktop E2E が合成ローカルリポジトリを一時領域に作り、比較対象を固定したまま図面レビューを検証します。Desktop の Git 比較画面の PNG が手元で必要な場合は、ローカル実行時のみ `DIAGLET_TEST_SCREENSHOT` に新規 PNG の絶対パスを指定できます。

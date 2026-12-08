@@ -10,6 +10,7 @@ from typing import Any
 from .core import Diagram
 from .diff import apply_changes, compare
 from .errors import DiagramError
+from .git_review import snapshot
 from .render import render_svg
 from .storage import MAX_DOCUMENT_BYTES, _read_document, dumps, loads, save
 from .validation import object_fields
@@ -26,7 +27,8 @@ def _local_path(name: Any, field: str) -> str:
 
 def _review_request(request: dict[str, Any]) -> dict[str, Any]:
     operation = request["review"]
-    required = {"review", "base", "target", "base_revision"}
+    from_git = "git_revision" in request
+    required = {"review", "base", "base_revision", "git_revision" if from_git else "target"}
     if operation in ("apply", "visual"):
         required |= {"target_revision"}
     if operation == "apply":
@@ -36,13 +38,35 @@ def _review_request(request: dict[str, Any]) -> dict[str, Any]:
     elif operation != "compare":
         raise DiagramError("invalid_request", "/review", "Unsupported review operation")
     object_fields(request, required, {"filter"} if operation == "apply" else set(), "")
-    _, before, base_revision = _read_document(_local_path(request["base"], "/base"))
+    base_path = _local_path(request["base"], "/base")
+    if from_git:
+        try:
+            resolved = Path(base_path).resolve()
+        except (OSError, RuntimeError) as error:
+            raise DiagramError("invalid_git_path", "/base", "Could not resolve the local diagram path") from error
+        if Path(base_path).drive.startswith("\\") or resolved.drive.startswith("\\"):
+            raise DiagramError("invalid_git_path", "/base", "Git comparison requires a local filesystem path")
+        base_path = str(resolved)
+    destination, before, base_revision = _read_document(base_path)
     if base_revision.hex() != request["base_revision"]:
         raise DiagramError("stale_base", "/base", "The base file changed. Reload it before reviewing.")
-    _, after, target_revision = _read_document(_local_path(request["target"], "/target"))
-    if operation != "compare" and target_revision.hex() != request["target_revision"]:
+    source = {}
+    if from_git:
+        committed = snapshot(destination, request["git_revision"], pinned=operation != "compare")
+        after, target_revision = committed.content, committed.revision
+        source["git_commit"] = committed.commit
+    else:
+        _, after, disk_revision = _read_document(_local_path(request["target"], "/target"))
+        target_revision = disk_revision.hex()
+    if operation != "compare" and target_revision != request["target_revision"]:
         raise DiagramError("stale_target", "/target", "The comparison file changed. Compare it again.")
-    base, target = loads(before), loads(after)
+    base = loads(before)
+    try:
+        target = loads(after)
+    except DiagramError as error:
+        if not from_git:
+            raise
+        raise DiagramError("invalid_git_diagram", "/git_revision", f"Invalid diagram in Git: {error}") from error
     diff = compare(base, target)
     filter_value = request.get("filter", "all")
     rows = review_rows(diff, filter_value)
@@ -51,7 +75,7 @@ def _review_request(request: dict[str, Any]) -> dict[str, Any]:
         visual = {"visual": base64.b64encode(svg).decode("ascii")}
         if operation == "visual":
             return visual
-        return {**diff.to_dict(), **visual, "target_revision": target_revision.hex()}
+        return {**diff.to_dict(), **visual, **source, "target_revision": target_revision}
 
     selection = request["selected"]
     if type(selection) is not list or not selection or any(type(key) is not list for key in selection):

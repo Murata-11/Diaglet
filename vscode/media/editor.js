@@ -15,6 +15,7 @@ let reviewId = null;
 const reviewChanges = input('review-changes');
 const reviewApply = input('review-apply');
 const reviewCompare = input('review-compare');
+const reviewCompareGit = input('review-compare-git');
 const reviewStatus = input('review-status');
 const reviewFilter = input('review-filter');
 const reviewVisual = input('review-visual');
@@ -83,6 +84,7 @@ function updateControls() {
   input('y').required = !deleting;
   controls.disabled = editing || version === null;
   reviewCompare.disabled = editing || version === null;
+  reviewCompareGit.disabled = reviewCompare.disabled;
   reviewFilter.disabled = editing || reviewId === null;
   updateReviewFilter();
   reviewApply.disabled = editing || reviewId === null || !selected().length;
@@ -96,11 +98,13 @@ reviewFilter.addEventListener('change', () => {
   updateControls();
   vscode.postMessage({ type: 'reviewFilter', id: reviewId, filter: reviewFilter.value });
 });
-reviewCompare.addEventListener('click', () => {
-  editing = true;
-  updateControls();
-  vscode.postMessage({ type: 'reviewCompare' });
-});
+for (const [button, type] of [[reviewCompare, 'reviewCompare'], [reviewCompareGit, 'reviewCompareGit']]) {
+  button.addEventListener('click', () => {
+    editing = true;
+    updateControls();
+    vscode.postMessage({ type });
+  });
+}
 reviewApply.addEventListener('click', () => {
   editing = true;
   updateControls();

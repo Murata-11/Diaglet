@@ -11,12 +11,16 @@ class Review {
     this.sequence = 0;
   }
 
-  async compare() {
-    const document = this.document;
-    this.current = undefined;
-    void this.webview.postMessage({ type: 'reviewResult', changes: [] });
-    if (document.uri.scheme !== 'file' || document.text !== document.savedText) {
-      throw new Error('Save the base diagram before comparing.');
+  async chooseTarget(fromGit) {
+    if (fromGit) {
+      const revision = await vscode.window.showInputBox({
+        title: 'Compare with Git Commit',
+        prompt: 'Enter HEAD or a hexadecimal commit ID from this local repository',
+        value: 'HEAD',
+        validateInput: (value) => /^(HEAD|[0-9a-fA-F]{7,64})$/.test(value.trim())
+          ? undefined : 'Use HEAD or a hexadecimal commit ID',
+      });
+      return revision === undefined ? undefined : { git_revision: revision.trim() };
     }
     const [target] = await vscode.window.showOpenDialog({
       canSelectMany: false,
@@ -25,10 +29,24 @@ class Review {
       openLabel: 'Compare Diagram',
     }) ?? [];
     if (!target) {
-      return;
+      return undefined;
     }
     if (target.scheme !== 'file') {
       throw new Error('Choose a local comparison file.');
+    }
+    return { target: target.fsPath };
+  }
+
+  async compare(fromGit) {
+    const document = this.document;
+    this.current = undefined;
+    void this.webview.postMessage({ type: 'reviewResult', changes: [] });
+    if (document.uri.scheme !== 'file' || document.text !== document.savedText) {
+      throw new Error('Save the base diagram before comparing.');
+    }
+    const target = await this.chooseTarget(fromGit);
+    if (!target) {
+      return;
     }
     await document.enqueue(async () => {
       if (document.text !== document.savedText) {
@@ -36,18 +54,21 @@ class Review {
       }
       const request = {
         base: document.uri.fsPath,
-        target: target.fsPath,
+        ...target,
         base_revision: document.revision,
       };
       const result = await core({ review: 'compare', ...request });
       const id = ++this.sequence;
+      if (fromGit) {
+        request.git_revision = result.git_commit;
+      }
       this.current = {
         id,
         version: document.version,
         request: { ...request, target_revision: result.target_revision },
       };
       await this.webview.postMessage({
-        type: 'reviewResult', id, target: path.basename(target.fsPath),
+        type: 'reviewResult', id, target: fromGit ? `Git ${result.git_commit}` : path.basename(target.target),
         changes: result.changes, visual: result.visual,
       });
     });

@@ -89,13 +89,13 @@ class DiagramEditor {
         await refresh();
         return;
       }
-      if (disposed || editing || !['edit', 'reviewCompare', 'reviewApply', 'reviewFilter'].includes(message.type)) {
+      if (disposed || editing || !['edit', 'reviewCompare', 'reviewCompareGit', 'reviewApply', 'reviewFilter'].includes(message.type)) {
         return;
       }
       editing = true;
       try {
-        if (message.type === 'reviewCompare') {
-          await review.compare();
+        if (message.type === 'reviewCompare' || message.type === 'reviewCompareGit') {
+          await review.compare(message.type === 'reviewCompareGit');
           return;
         }
         await document.enqueue(async () => {
@@ -196,6 +196,7 @@ class DiagramEditor {
 <p id="status" role="status">Loading diagram…</p>
 <section aria-label="Diagram review">
   <button id="review-compare" type="button">Compare Saved Diagram…</button>
+  <button id="review-compare-git" type="button">Compare with Git Commit…</button>
   <p id="review-status" role="status" hidden></p>
   <div id="review-results" hidden>
     <label for="review-filter">Change type</label>
