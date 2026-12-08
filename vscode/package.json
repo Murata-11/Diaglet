@@ -12,6 +12,9 @@
     "virtualWorkspaces": { "supported": false }
   },
   "contributes": {
+    "commands": [
+      { "command": "diaglet.validateDocument", "title": "Diaglet: Validate Open Text Diagram" }
+    ],
     "customEditors": [
       {
         "viewType": "diaglet.diagramEditor",

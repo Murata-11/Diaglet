@@ -290,6 +290,65 @@ save(diagram, filename)
     assert.equal((await git('show', 'HEAD:git-review.diaglet')).stdout, proposal);
     console.log('Compared the saved working diagram with a pinned Git commit and saved only the selected change');
 
+    await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+    const validationPath = path.join(path.dirname(uri.fsPath), 'text-validation.diaglet');
+    const validationUri = vscode.Uri.file(validationPath);
+    const savedText = '{"version":1,"shapes":{},"connections":{}}';
+    const brokenText = '{\r\n  "日本語😀": ,\r\n}';
+    await fs.writeFile(validationPath, savedText);
+    const textDocument = await vscode.workspace.openTextDocument(validationUri);
+    const textEditor = await vscode.window.showTextDocument(textDocument, { preview: false });
+    assert.equal(vscode.window.activeTextEditor?.document.uri.toString(), validationUri.toString());
+    assert.equal(await textEditor.edit((edit) => {
+      edit.replace(new vscode.Range(textDocument.positionAt(0),
+        textDocument.positionAt(textDocument.getText().length)), brokenText);
+      edit.setEndOfLine(vscode.EndOfLine.CRLF);
+    }), true);
+    assert.equal(textDocument.getText(), brokenText);
+    const diagletDiagnostics = () => vscode.languages.getDiagnostics(validationUri)
+      .filter((diagnostic) => diagnostic.source === 'Diaglet');
+    await vscode.commands.executeCommand('diaglet.validateDocument');
+    const syntax = await waitFor('the unsaved JSON syntax problem', () => diagletDiagnostics()[0]);
+    assert.equal(syntax.code, 'invalid_json');
+    assert.deepEqual([syntax.range.start.line, syntax.range.start.character,
+      syntax.range.end.line, syntax.range.end.character], [1, 11, 1, 11]);
+    assert.equal(textDocument.getText(), brokenText);
+    assert.equal(textDocument.isDirty, true);
+    assert.equal(await fs.readFile(validationPath, 'utf8'), savedText);
+
+    assert.equal(await textEditor.edit((edit) => edit.insert(new vscode.Position(0, 0), ' ')), true);
+    await waitFor('the old problem to clear after editing', () => diagletDiagnostics().length === 0);
+    assert.equal(await fs.readFile(validationPath, 'utf8'), savedText);
+    assert.equal(await textEditor.edit((edit) => edit.replace(new vscode.Range(
+      textDocument.positionAt(0), textDocument.positionAt(textDocument.getText().length)), savedText)), true);
+    await vscode.commands.executeCommand('workbench.action.files.save');
+    assert.equal(await fs.readFile(validationPath, 'utf8'), savedText);
+    await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+
+    const closedPath = path.join(path.dirname(uri.fsPath), 'closed-validation.diaglet');
+    const closedUri = vscode.Uri.file(closedPath);
+    await fs.writeFile(closedPath, brokenText);
+    const closedDocument = await vscode.workspace.openTextDocument(closedUri);
+    await vscode.window.showTextDocument(closedDocument, { preview: false });
+    await vscode.commands.executeCommand('diaglet.validateDocument');
+    await waitFor('the problem before closing the document', () =>
+      vscode.languages.getDiagnostics(closedUri).some((diagnostic) => diagnostic.source === 'Diaglet'));
+    const textTabs = () => vscode.window.tabGroups.all.flatMap((group) => group.tabs)
+      .filter((tab) => tab.input instanceof vscode.TabInputText &&
+        tab.input.uri.toString() === closedUri.toString());
+    assert.equal(textTabs().length, 1);
+    await vscode.window.showTextDocument(closedDocument, { viewColumn: vscode.ViewColumn.Beside, preview: false });
+    await waitFor('both split text tabs', () => textTabs().length === 2);
+    assert.equal(await vscode.window.tabGroups.close(textTabs()[1]), true);
+    await waitFor('one remaining text tab', () => textTabs().length === 1);
+    assert.equal(vscode.languages.getDiagnostics(closedUri)
+      .some((diagnostic) => diagnostic.source === 'Diaglet'), true);
+    assert.equal(await vscode.window.tabGroups.close(textTabs()[0]), true);
+    await waitFor('both text tabs to close', () => textTabs().length === 0);
+    await waitFor('the old problem to clear after closing', () =>
+      !vscode.languages.getDiagnostics(closedUri).some((diagnostic) => diagnostic.source === 'Diaglet'));
+    assert.equal(await fs.readFile(closedPath, 'utf8'), brokenText);
+    console.log('Validated unsaved CRLF text at its UTF-16 position and cleared Problems after editing and closing without changing saved files');
 
 
   } finally {

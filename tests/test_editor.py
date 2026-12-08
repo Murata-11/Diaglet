@@ -7,6 +7,20 @@ from diaglet.editor import handle_request
 
 
 class EditorFileTest(unittest.TestCase):
+    def test_explicit_validation_uses_the_unsaved_sdk_text_without_rendering(self):
+        original = '{\r\n  "日本語😀": ,\r\n}'
+        with self.assertRaises(DiagramError) as syntax:
+            handle_request({"document": original, "validate": True})
+        self.assertEqual((syntax.exception.code, syntax.exception.path,
+                          syntax.exception.line, syntax.exception.column),
+                         ("invalid_json", "", 2, 11))
+        self.assertEqual(handle_request({"document": '{"version":1,"shapes":{},"connections":{}}',
+                                         "validate": True}), {"valid": True})
+        with self.assertRaises(DiagramError) as mixed:
+            handle_request({"document": original, "validate": True,
+                            "edit": {"operation": "delete", "id": "a"}})
+        self.assertEqual(mixed.exception.code, "invalid_fields")
+
     def test_file_generation_survives_stateless_editor_calls_and_failed_save(self):
         with TemporaryDirectory() as directory:
             source = str(Path(directory) / "source.diaglet")

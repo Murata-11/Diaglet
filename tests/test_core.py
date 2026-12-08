@@ -1,6 +1,8 @@
 from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 from threading import Barrier
 import unittest
@@ -78,6 +80,40 @@ class CoreTest(unittest.TestCase):
 
 
 class StorageTest(unittest.TestCase):
+    def test_syntax_position_reaches_sdk_and_cli_without_changing_the_file(self):
+        content = '{\r\n  "日本語😀": ,\r\n}'
+        with self.assertRaises(json.JSONDecodeError) as native:
+            json.loads(content)
+        with self.assertRaises(DiagramError) as sdk:
+            loads(content)
+        expected = {"code": "invalid_json", "path": "", "message": str(native.exception),
+                    "line": 2, "column": 11}
+        self.assertEqual(sdk.exception.as_dict(), expected)
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "broken.diaglet"
+            original = content.encode("utf-8")
+            path.write_bytes(original)
+            with self.assertRaises(DiagramError) as file_sdk:
+                load(path)
+            self.assertEqual(file_sdk.exception.as_dict(), expected)
+            cli = subprocess.run([sys.executable, "-m", "diaglet", "validate", str(path)],
+                                 capture_output=True, text=True, check=False)
+            self.assertEqual(cli.returncode, 1)
+            self.assertEqual(cli.stdout, "")
+            self.assertEqual(json.loads(cli.stderr), expected)
+            self.assertEqual(path.read_bytes(), original)
+
+    def test_errors_without_parser_positions_keep_the_original_fields(self):
+        broken_reference = json.loads(dumps(two_shapes()))
+        broken_reference["connections"]["flow"]["source"] = "missing"
+        for code, content in (("duplicate_key", '{"version":1,"version":1}'),
+                              ("invalid_number", '{"version":NaN}'),
+                              ("missing_reference", json.dumps(broken_reference))):
+            with self.subTest(code=code), self.assertRaises(DiagramError) as error:
+                loads(content)
+            self.assertEqual(error.exception.code, code)
+            self.assertEqual(set(error.exception.as_dict()), {"code", "path", "message"})
+
     def test_sdk_to_disk_round_trip_preserves_unicode_and_metadata(self):
         diagram = two_shapes()
         with TemporaryDirectory() as directory:
