@@ -43,3 +43,17 @@ test('the installed Python SDK previews and edits an unsaved document snapshot',
   });
   assert.deepEqual(JSON.parse(deleted.document), JSON.parse(original));
 });
+
+test('the installed Python bridge validates unsaved text without rendering', async () => {
+  const document = '{\r\n  "日本語😀": ,\r\n}';
+  await assert.rejects(runCore(python, { document, validate: true }), (error) => {
+    assert.equal(error.code, 'invalid_json');
+    assert.equal(error.path, '');
+    assert.equal(error.line, 2);
+    assert.equal(error.column, 11);
+    return true;
+  });
+  assert.deepEqual(await runCore(python, {
+    document: '{"version":1,"shapes":{},"connections":{}}', validate: true,
+  }), { valid: true });
+});

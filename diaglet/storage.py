@@ -35,6 +35,10 @@ def loads(content: str) -> Diagram:
         data = json.loads(content, object_pairs_hook=_object, parse_constant=_invalid_constant)
     except DiagramError:
         raise
+    except json.JSONDecodeError as error:
+        # JSONDecodeError positions are 1-based Unicode code-point line/column values.
+        raise DiagramError("invalid_json", "", str(error),
+                           line=error.lineno, column=error.colno) from error
     except (ValueError, RecursionError) as error:
         raise DiagramError("invalid_json", "", str(error)) from error
     if type(data) is not dict:

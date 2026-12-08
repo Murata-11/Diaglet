@@ -130,6 +130,12 @@ def handle_request(request: Any) -> dict[str, Any]:
             return _file_request(request)
         if "review" in request:
             return _review_request(request)
+        if "validate" in request:
+            object_fields(request, {"document", "validate"}, set(), "")
+            if request["validate"] is not True or type(request["document"]) is not str:
+                raise DiagramError("invalid_request", "/validate", "Expected document text and validation request")
+            loads(request["document"])
+            return {"valid": True}
     object_fields(request, {"document"}, {"edit"}, "")
     document = request["document"]
     if type(document) is not str:

@@ -4,6 +4,7 @@ const { randomBytes } = require('node:crypto');
 const vscode = require('vscode');
 const { DiagramDocument, core } = require('./document');
 const { Review } = require('./review');
+const { registerValidation } = require('./validation');
 
 class DiagramEditor {
   constructor(extensionUri) {
@@ -224,6 +225,7 @@ class DiagramEditor {
 
 function activate(context) {
   const provider = new DiagramEditor(context.extensionUri);
+  context.subscriptions.push(...registerValidation(vscode, core));
   context.subscriptions.push(provider, vscode.window.registerCustomEditorProvider('diaglet.diagramEditor', provider, {
     supportsMultipleEditorsPerDocument: false,
   }));
