@@ -392,8 +392,11 @@ save(diagram, filename)
     assert.deepEqual(dragged.shapes.c, selectionBase.shapes.c);
     assert.deepEqual(dragged.connections, selectionBase.connections);
 
+    await selectionFrame.locator('#controls:not([disabled])').waitFor({ state: 'attached' });
+    assert.match(await selectionFrame.locator('#selection-status').textContent(), /2 selected/);
     const canceledOrigin = await grabA();
     await pointer.move(canceledOrigin.x + screenDx, canceledOrigin.y, { steps: 5 });
+    assert.notEqual(await hotspot('a').getAttribute('transform'), null);
     await canvas.focus();
     await canvas.press('Escape');
     await pointer.move(canceledOrigin.x, canceledOrigin.y);

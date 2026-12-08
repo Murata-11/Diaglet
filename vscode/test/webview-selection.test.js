@@ -213,6 +213,8 @@ test('drag previews a group and sends one viewBox-scaled move on release', async
   await refresh(3);
   const before = (await edits()).length;
   const origin = await dragA(20);
+  await refresh(3);
+  assert.equal(await target('a').getAttribute('transform'), 'translate(20 0)');
   await page.locator('#canvas').focus();
   await page.keyboard.press('Escape');
   assert.equal(await target('a').getAttribute('transform'), null);
@@ -244,6 +246,7 @@ test('drag previews a group and sends one viewBox-scaled move on release', async
   await target('b').click({ modifiers: ['Shift'] });
   await dragA(20);
   await refresh(4);
+  assert.match(await page.locator('#selection-status').textContent(), /2 selected · focus: b/);
   await page.mouse.up();
   assert.equal((await edits()).length, before);
   assert.equal(await target('a').getAttribute('transform'), null);

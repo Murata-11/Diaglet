@@ -365,6 +365,8 @@ form.addEventListener('submit', (event) => {
 
 window.addEventListener('message', ({ data }) => {
   if (data.type === 'preview') {
+    // A save can refresh the unchanged document while its pointer gesture is active.
+    if (drag && data.version === version) return;
     cancelDrag();
     version = data.version;
     preview.src = `data:image/svg+xml;base64,${data.image}`;
