@@ -2,7 +2,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from diaglet import DiagramError, load, save
+from diaglet import Diagram, DiagramError, load, loads, save
 from diaglet.editor import handle_request
 
 
@@ -37,3 +37,45 @@ class EditorFileTest(unittest.TestCase):
                 handle_request(request)
             self.assertEqual(exists.exception.code, "save_conflict")
             self.assertEqual(Path(source).read_bytes(), disk)
+
+    def test_review_lists_and_applies_saved_changes_without_writing_either_file(self):
+        with TemporaryDirectory() as directory:
+            base_path = Path(directory) / "base.diaglet"
+            target_path = Path(directory) / "proposed.diaglet"
+            base = Diagram()
+            base.add_shape("a", x=0, y=0, width=10, height=10)
+            base.add_shape("b", x=20, y=0, width=10, height=10)
+            base.connect("link", "a", "b")
+            save(base, base_path)
+            target = Diagram(base.to_dict())
+            target.disconnect("link")
+            target.delete_shape("b")
+            target.update_geometry("a", x=45)
+            target.add_shape("c", x=80, y=0, width=10, height=10)
+            save(target, target_path)
+            base_bytes, target_bytes = base_path.read_bytes(), target_path.read_bytes()
+
+            revision = handle_request({"file": "open", "path": str(base_path)})["revision"]
+            request = {"base": str(base_path), "target": str(target_path), "base_revision": revision}
+            review = handle_request({**request, "review": "compare"})
+            self.assertEqual([(row["id"], row["operation"]) for row in review["changes"]],
+                             [("a", "modify"), ("b", "remove"), ("c", "add"), ("link", "remove")])
+            apply = {**request, "review": "apply", "target_revision": review["target_revision"]}
+            with self.assertRaises(DiagramError) as reference:
+                handle_request({**apply, "selected": [["shapes", "b"]]})
+            self.assertEqual(reference.exception.code, "missing_reference")
+            selection = [["shapes", "a"]]
+            result = loads(handle_request({**apply, "selected": selection})["document"]).to_dict()
+            self.assertEqual(result["shapes"]["a"]["geometry"]["x"], 45)
+            self.assertEqual(set(result["shapes"]), {"a", "b"})
+            self.assertIn("link", result["connections"])
+            self.assertEqual((base_path.read_bytes(), target_path.read_bytes()), (base_bytes, target_bytes))
+
+            target_path.write_bytes(target_bytes + b"\n")
+            with self.assertRaises(DiagramError) as stale_target:
+                handle_request({**apply, "selected": selection})
+            self.assertEqual(stale_target.exception.code, "stale_target")
+            base_path.write_bytes(base_bytes + b"\n")
+            with self.assertRaises(DiagramError) as stale_base:
+                handle_request({**apply, "selected": selection})
+            self.assertEqual(stale_base.exception.code, "stale_base")

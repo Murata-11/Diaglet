@@ -11,6 +11,41 @@ const ids = document.querySelector('#shape-ids');
 const input = (id) => document.getElementById(id);
 let version = null;
 let editing = false;
+let reviewId = null;
+const reviewChanges = input('review-changes');
+const reviewApply = input('review-apply');
+const reviewCompare = input('review-compare');
+const reviewStatus = input('review-status');
+const selected = () => [...reviewChanges.querySelectorAll('input:checked')];
+
+function showReviewStatus(text) {
+  reviewStatus.textContent = text;
+  reviewStatus.hidden = !text;
+}
+
+function showReview({ id, target, changes }) {
+  reviewId = id ?? null;
+  input('review-results').hidden = !changes.length;
+  reviewChanges.replaceChildren();
+  for (const { collection, id, operation, before, after } of changes) {
+    const item = document.createElement('li');
+    const label = document.createElement('label');
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.dataset.collection = collection;
+    checkbox.value = id;
+    label.append(checkbox, ` ${collection} / ${id} / ${operation}`);
+    const details = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = 'Before and after';
+    const records = document.createElement('pre');
+    records.textContent = JSON.stringify({ before, after }, null, 2);
+    details.append(summary, records);
+    item.append(label, details);
+    reviewChanges.append(item);
+  }
+  showReviewStatus(target ? `${target} · ${changes.length} changes` : '');
+}
 
 function updateControls() {
   const adding = operation.value === 'add';
@@ -22,9 +57,26 @@ function updateControls() {
   input('x').required = !deleting;
   input('y').required = !deleting;
   controls.disabled = editing || version === null;
+  reviewCompare.disabled = editing || version === null;
+  reviewApply.disabled = editing || reviewId === null || !selected().length;
 }
 
 operation.addEventListener('change', updateControls);
+reviewChanges.addEventListener('change', updateControls);
+reviewCompare.addEventListener('click', () => {
+  editing = true;
+  updateControls();
+  vscode.postMessage({ type: 'reviewCompare' });
+});
+reviewApply.addEventListener('click', () => {
+  editing = true;
+  updateControls();
+  vscode.postMessage({
+    type: 'reviewApply',
+    id: reviewId,
+    selected: selected().map((checkbox) => [checkbox.dataset.collection, checkbox.value]),
+  });
+});
 form.addEventListener('submit', (event) => {
   event.preventDefault();
   if (editing || version === null) {
@@ -55,6 +107,13 @@ window.addEventListener('message', ({ data }) => {
       return option;
     }));
     status.textContent = '';
+  } else if (data.type === 'reviewResult') {
+    showReview(data);
+  } else if (data.type === 'reviewStatus') {
+    showReviewStatus(data.text);
+  } else if (data.type === 'reviewApplied') {
+    showReview({ changes: [] });
+    showReviewStatus('Selected changes applied to the preview. Save to write the file.');
   } else if (data.type === 'previewError') {
     version = null;
     preview.hidden = true;

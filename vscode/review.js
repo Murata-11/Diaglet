@@ -1,0 +1,67 @@
+'use strict';
+
+const path = require('node:path');
+const vscode = require('vscode');
+const { core } = require('./document');
+
+class Review {
+  constructor(document, webview) {
+    this.document = document;
+    this.webview = webview;
+    this.sequence = 0;
+  }
+
+  async compare() {
+    const document = this.document;
+    this.current = undefined;
+    void this.webview.postMessage({ type: 'reviewResult', changes: [] });
+    if (document.uri.scheme !== 'file' || document.text !== document.savedText) {
+      throw new Error('Save the base diagram before comparing.');
+    }
+    const [target] = await vscode.window.showOpenDialog({
+      canSelectMany: false,
+      canSelectFolders: false,
+      filters: { Diaglet: ['diaglet'] },
+      openLabel: 'Compare Diagram',
+    }) ?? [];
+    if (!target) {
+      return;
+    }
+    if (target.scheme !== 'file') {
+      throw new Error('Choose a local comparison file.');
+    }
+    await document.enqueue(async () => {
+      if (document.text !== document.savedText) {
+        throw new Error('Save the base diagram before comparing.');
+      }
+      const request = {
+        base: document.uri.fsPath,
+        target: target.fsPath,
+        base_revision: document.revision,
+      };
+      const result = await core({ review: 'compare', ...request });
+      const id = ++this.sequence;
+      this.current = {
+        id,
+        version: document.version,
+        request: { ...request, target_revision: result.target_revision },
+      };
+      await this.webview.postMessage({
+        type: 'reviewResult', id, target: path.basename(target.fsPath), changes: result.changes,
+      });
+    });
+  }
+
+  async apply(id, selected) {
+    const review = this.current;
+    if (!review || id !== review.id || review.version !== this.document.version
+        || review.request.base_revision !== this.document.revision) {
+      throw new Error('The base diagram changed. Compare the files again.');
+    }
+    const result = await core({ review: 'apply', ...review.request, selected });
+    this.current = undefined;
+    return result.document;
+  }
+}
+
+module.exports = { Review };
