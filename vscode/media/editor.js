@@ -7,8 +7,63 @@ const operation = document.querySelector('#operation');
 const status = document.querySelector('#status');
 const notice = document.querySelector('#notice');
 const preview = document.querySelector('#preview');
+const viewport = document.querySelector('#viewport');
+const canvas = document.querySelector('#canvas');
+let zoom = 1;
+let imageSize = null;
 const ids = document.querySelector('#shape-ids');
 const input = (id) => document.getElementById(id);
+
+function updateView() {
+  if (!imageSize) return;
+  // 100% means the initial view: natural SVG size, fitted down if necessary.
+  const fit = Math.min(1, Math.max(1, viewport.clientWidth) / imageSize.width);
+  canvas.style.width = `${imageSize.width * fit * zoom}px`;
+  canvas.style.height = `${imageSize.height * fit * zoom}px`;
+  input('zoom-level').textContent = `${Math.round(zoom * 100)}%`;
+}
+
+function setZoom(next) {
+  const bounded = Math.max(0.25, Math.min(8, next));
+  if (bounded === zoom) return;
+  const ratio = bounded / zoom;
+  const centerX = (viewport.scrollLeft + viewport.clientWidth / 2) * ratio;
+  const centerY = (viewport.scrollTop + viewport.clientHeight / 2) * ratio;
+  zoom = bounded;
+  updateView();
+  viewport.scrollLeft = centerX - viewport.clientWidth / 2;
+  viewport.scrollTop = centerY - viewport.clientHeight / 2;
+}
+
+function resetView() {
+  zoom = 1;
+  updateView();
+  viewport.scrollTo(0, 0);
+}
+
+input('zoom-in').addEventListener('click', () => setZoom(zoom * 1.25));
+input('zoom-out').addEventListener('click', () => setZoom(zoom / 1.25));
+input('reset-view').addEventListener('click', resetView);
+viewport.addEventListener('keydown', (event) => {
+  if (event.ctrlKey || event.altKey || event.metaKey ||
+      event.target.closest('input, select, textarea, [contenteditable]')) return;
+  if (event.key === '+' || event.key === '=') {
+    setZoom(zoom * 1.25);
+  } else if (event.key === '-') {
+    setZoom(zoom / 1.25);
+  } else if (event.key === '0') {
+    resetView();
+  } else if (event.key.startsWith('Arrow')) {
+    const distance = 40;
+    viewport.scrollBy(event.key === 'ArrowLeft' ? -distance : event.key === 'ArrowRight' ? distance : 0,
+                      event.key === 'ArrowUp' ? -distance : event.key === 'ArrowDown' ? distance : 0);
+  } else {
+    return;
+  }
+  event.preventDefault();
+  event.stopPropagation();
+});
+window.addEventListener('resize', updateView);
 let version = null;
 let editing = false;
 let reviewId = null;
@@ -137,8 +192,14 @@ form.addEventListener('submit', (event) => {
 window.addEventListener('message', ({ data }) => {
   if (data.type === 'preview') {
     version = data.version;
+    const svg = new DOMParser().parseFromString(
+      new TextDecoder().decode(Uint8Array.from(atob(data.image), (byte) => byte.charCodeAt(0))),
+      'image/svg+xml',
+    ).documentElement;
+    imageSize = { width: Number(svg.getAttribute('width')), height: Number(svg.getAttribute('height')) };
     preview.src = `data:image/svg+xml;base64,${data.image}`;
-    preview.hidden = false;
+    canvas.hidden = false;
+    updateView();
     ids.replaceChildren(...data.shape_ids.map((id) => {
       const option = document.createElement('option');
       option.value = id;
@@ -158,7 +219,7 @@ window.addEventListener('message', ({ data }) => {
     showReviewStatus('Selected changes applied to the preview. Save to write the file.');
   } else if (data.type === 'previewError') {
     version = null;
-    preview.hidden = true;
+    canvas.hidden = true;
     status.textContent = data.text;
   } else if (data.type === 'notice') {
     notice.textContent = data.text;
