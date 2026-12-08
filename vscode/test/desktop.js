@@ -181,7 +181,7 @@ save(diagram, filename)
     await waitFor('four rows from the saved diagrams', async () => (
       await reviewFrame.locator('#review-changes li').count() === 4
     ));
-    const apply = reviewFrame.getByRole('button', { name: 'Apply Selected to Preview' });
+    const apply = reviewFrame.getByRole('button', { name: 'Apply Visible Selection to Preview' });
     assert.equal(await apply.isDisabled(), true);
     const remove = reviewFrame.getByRole('checkbox', { name: 'shapes / b / remove' });
     await remove.check();
@@ -192,7 +192,33 @@ save(diagram, filename)
     assert.match(await diagramImage(reviewFrame), /Keep this too/);
     assert.equal(await fs.readFile(basePath, 'utf8'), original);
     await remove.uncheck();
-    await reviewFrame.getByRole('checkbox', { name: 'shapes / a / modify' }).check();
+    const diffImage = reviewFrame.getByRole('img', { name: 'Before and after with changes highlighted' });
+    const visualSource = async () => {
+      const src = await diffImage.getAttribute('src');
+      return Buffer.from(src.split(',')[1], 'base64').toString('utf8');
+    };
+    const visual = await visualSource();
+    assert.match(visual, /data-operation="add"/);
+    assert.match(visual, /data-operation="remove"/);
+    assert.match(visual, /data-operation="modify"/);
+    const originalPreview = await diagramImage(reviewFrame);
+    const add = reviewFrame.getByRole('checkbox', { name: 'shapes / c / add' });
+    await add.press('Space');
+    const filter = reviewFrame.getByRole('combobox', { name: 'Change type' });
+    await filter.press('End'); // Modified is the last option.
+    await waitFor('the modified-only SVG', async () => (
+      await diffImage.isVisible() && !(await visualSource()).includes('data-operation="add"')
+    ));
+    assert.equal(await apply.isDisabled(), true);
+    assert.match(await reviewFrame.locator('#review-selection').textContent(), /1 hidden and excluded/);
+    assert.equal(await diagramImage(reviewFrame), originalPreview);
+    await filter.press('Home'); // Show all and confirm the checkbox was retained.
+    await waitFor('the full visual diff again', async () => (
+      await diffImage.isVisible() && (await visualSource()).includes('data-operation="add"')
+    ));
+    assert.equal(await add.isChecked(), true);
+    await filter.press('End');
+    await reviewFrame.getByRole('checkbox', { name: 'shapes / a / modify' }).press('Space');
     await apply.click();
     await waitFor('the selected change in the preview', async () => (
       (await diagramImage(reviewFrame)).includes('Selected update')
@@ -213,7 +239,7 @@ save(diagram, filename)
     ));
     assert.equal(await reviewFrame.getByRole('checkbox', { name: 'shapes / a / modify' }).count(), 0);
     assert.equal(await apply.isDisabled(), true);
-    console.log('Reviewed saved diagrams, rejected a dangling connection, saved one selected change, and re-compared');
+    console.log('Reviewed visual diff, rejected a dangling connection, excluded a hidden selection, and re-compared');
 
 
   } finally {

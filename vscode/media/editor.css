@@ -48,3 +48,9 @@ button {
   overflow: auto;
   max-height: 14rem;
 }
+#review-results figure {
+  margin: 0.75rem 0;
+}
+#review-visual {
+  max-width: 100%;
+}

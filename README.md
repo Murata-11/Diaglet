@@ -69,3 +69,7 @@ save(approved, "flow.diaglet")
 選択に必要な変更が含まれず参照が切れると、適用はエラーになります。比較元が変わっていれば `stale_base` が返ります。適用は別の図面を返し、ディスクへの保存は `save` で明示します。
 
 VS Code では、保存済みの図面を開き **Compare Saved Diagram…** から別のローカル図面を選択します。図形・接続の ID と追加・削除・変更が表示されます。チェックした行だけを **Apply Selected to Preview** で未保存の図面へ反映し、結果を確認してから通常保存します。参照が切れる選択や比較中に変わったファイルは拒否されます。
+
+変更レビューの **Change type** で一覧とビジュアル差分の強調を追加・削除・変更に絞れます。ビジュアル差分は通常プレビューの上に変更前後を並べ、同じ座標範囲、色、線種、凡例で比較できます。非表示になったチェックは表示を戻すと残っています。**Apply Visible Selection to Preview** が適用するのは、表示中のチェック済み変更だけです。
+
+SDK では `diaglet.visual_diff.render_diff_svg(before, after)` と `render_diff_png(before, after)` が画像バイト列を返します。絞り込みは `operation="add"`、`"remove"`、`"modify"` を指定します。PNG はローカルの Inkscape を使用します。

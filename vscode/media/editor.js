@@ -16,19 +16,44 @@ const reviewChanges = input('review-changes');
 const reviewApply = input('review-apply');
 const reviewCompare = input('review-compare');
 const reviewStatus = input('review-status');
-const selected = () => [...reviewChanges.querySelectorAll('input:checked')];
+const reviewFilter = input('review-filter');
+const reviewVisual = input('review-visual');
+const selected = () => [...reviewChanges.querySelectorAll('li:not([hidden]) input:checked')];
+
+function updateReviewFilter() {
+  for (const item of reviewChanges.children) {
+    item.hidden = reviewFilter.value !== 'all' && item.dataset.operation !== reviewFilter.value;
+  }
+  const visible = selected().length;
+  const hidden = reviewChanges.querySelectorAll('li[hidden] input:checked').length;
+  input('review-selection').textContent = hidden
+    ? `${visible} visible selected. ${hidden} hidden and excluded from apply.`
+    : `${visible} selected.`;
+}
+
+function showReviewVisual(visual) {
+  reviewVisual.hidden = !visual;
+  if (visual) {
+    reviewVisual.src = `data:image/svg+xml;base64,${visual}`;
+  } else {
+    reviewVisual.removeAttribute('src');
+  }
+}
 
 function showReviewStatus(text) {
   reviewStatus.textContent = text;
   reviewStatus.hidden = !text;
 }
 
-function showReview({ id, target, changes }) {
+function showReview({ id, target, changes, visual }) {
   reviewId = id ?? null;
   input('review-results').hidden = !changes.length;
+  reviewFilter.value = 'all';
+  showReviewVisual(visual);
   reviewChanges.replaceChildren();
   for (const { collection, id, operation, before, after } of changes) {
     const item = document.createElement('li');
+    item.dataset.operation = operation;
     const label = document.createElement('label');
     const checkbox = document.createElement('input');
     checkbox.type = 'checkbox';
@@ -58,11 +83,19 @@ function updateControls() {
   input('y').required = !deleting;
   controls.disabled = editing || version === null;
   reviewCompare.disabled = editing || version === null;
+  reviewFilter.disabled = editing || reviewId === null;
+  updateReviewFilter();
   reviewApply.disabled = editing || reviewId === null || !selected().length;
 }
 
 operation.addEventListener('change', updateControls);
 reviewChanges.addEventListener('change', updateControls);
+reviewFilter.addEventListener('change', () => {
+  editing = true;
+  showReviewVisual();
+  updateControls();
+  vscode.postMessage({ type: 'reviewFilter', id: reviewId, filter: reviewFilter.value });
+});
 reviewCompare.addEventListener('click', () => {
   editing = true;
   updateControls();
@@ -74,6 +107,7 @@ reviewApply.addEventListener('click', () => {
   vscode.postMessage({
     type: 'reviewApply',
     id: reviewId,
+    filter: reviewFilter.value,
     selected: selected().map((checkbox) => [checkbox.dataset.collection, checkbox.value]),
   });
 });
@@ -109,6 +143,10 @@ window.addEventListener('message', ({ data }) => {
     status.textContent = '';
   } else if (data.type === 'reviewResult') {
     showReview(data);
+  } else if (data.type === 'reviewVisual') {
+    if (data.id === reviewId && data.filter === reviewFilter.value) {
+      showReviewVisual(data.visual);
+    }
   } else if (data.type === 'reviewStatus') {
     showReviewStatus(data.text);
   } else if (data.type === 'reviewApplied') {

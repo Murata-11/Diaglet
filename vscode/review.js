@@ -47,18 +47,30 @@ class Review {
         request: { ...request, target_revision: result.target_revision },
       };
       await this.webview.postMessage({
-        type: 'reviewResult', id, target: path.basename(target.fsPath), changes: result.changes,
+        type: 'reviewResult', id, target: path.basename(target.fsPath),
+        changes: result.changes, visual: result.visual,
       });
     });
   }
 
-  async apply(id, selected) {
+  checkedReview(id) {
     const review = this.current;
     if (!review || id !== review.id || review.version !== this.document.version
         || review.request.base_revision !== this.document.revision) {
       throw new Error('The base diagram changed. Compare the files again.');
     }
-    const result = await core({ review: 'apply', ...review.request, selected });
+    return review;
+  }
+
+  async visual(id, filter) {
+    const review = this.checkedReview(id);
+    const { visual } = await core({ review: 'visual', ...review.request, filter });
+    await this.webview.postMessage({ type: 'reviewVisual', id, filter, visual });
+  }
+
+  async apply(id, selected, filter) {
+    const review = this.checkedReview(id);
+    const result = await core({ review: 'apply', ...review.request, selected, filter });
     this.current = undefined;
     return result.document;
   }
