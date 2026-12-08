@@ -48,4 +48,4 @@ PR #2 の `2c600dbf22d1ebad6558a8fe6ba4d0604873ce98` を基準に、[ローカ�
 
 ## VS Code Desktop の検証導線
 
-PR #3 の `bb7ce079ef29598060f6963a59d49d4eb0ea748b` を基準に、AT-003 の Linux Desktop 検証を追加した。`vscode/test/` では合成図面を使い、Custom Text Editor の Webview で編集し、標準の保存コマンドを実行した後に閉じて再表示する。[前提と再現手順](docs/quality-checks.md#vs-code-desktop-の自動確認)を参照。独立した一時プロファイルと Ubuntu 標準ランナーを使用する。Windows/macOS の GUI、ドラッグ、外部編集との競合、VSIX は対象外。
+PR #3 の `bb7ce079ef29598060f6963a59d49d4eb0ea748b` を基準に、AT-003 の Linux Desktop 検証を追加した。`vscode/test/` では合成図面を使い、Custom Text Editor の Webview で編集し、標準の保存コマンドを実行した後に閉じて再表示し、図形を削除して保存する。[前提と再現手順](docs/quality-checks.md#vs-code-desktop-の自動確認)を参照。独立した一時プロファイルと Ubuntu 標準ランナーを使用する。Windows/macOS の GUI、ドラッグ、外部編集との競合、VSIX は対象外。

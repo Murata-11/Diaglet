@@ -44,6 +44,6 @@ npm ci --prefix vscode/test --cache "$test_dir/npm" --ignore-scripts --no-audit 
 xvfb-run -a node vscode/test/run-desktop.js
 ```
 
-合成図面を Custom Text Editor で開き、Webview のフォームで図形追加と移動、VS Code の標準保存、タブを閉じて再度開いたときの座標を検証します。テスト用の公開コマンドや製品コードのフックは使いません。テレメトリと製品更新は一時プロファイルで無効にします。ダウンロード、プロファイル、テスト図面は一時領域に置き、キャッシュや成果物のアップロードは行いません。テストは Linux のフォーム操作に限り、他 OS、ドラッグ操作、外部変更との競合、VSIX 導入は別途確認が必要です。
+合成図面を Custom Text Editor で開き、Webview のフォームで図形追加と移動、VS Code の標準保存、タブを閉じて再度開いたときの座標、図形の削除と保存を検証します。テスト用の公開コマンドや製品コードのフックは使いません。テレメトリと製品更新は一時プロファイルで無効にします。ダウンロード、プロファイル、テスト図面は一時領域に置き、キャッシュや成果物のアップロードは行いません。テストは Linux のフォーム操作に限り、他 OS、ドラッグ操作、外部変更との競合、VSIX 導入は別途確認が必要です。
 
 [VS Code の拡張テストガイド](https://code.visualstudio.com/api/working-with-extensions/testing-extension)・[Linux CI のガイド](https://code.visualstudio.com/api/working-with-extensions/continuous-integration)

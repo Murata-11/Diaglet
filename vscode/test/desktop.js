@@ -88,6 +88,18 @@ async function run() {
     assert.notEqual(reopened, frame);
     assert.match(await diagramImage(reopened), /\bx="45" y="30"/);
     console.log('Saved through VS Code, closed, and reopened with coordinates (45, 30)');
+
+    await reopened.locator('#operation').selectOption('delete');
+    await reopened.locator('#id').fill('smoke');
+    await reopened.getByRole('button', { name: 'Apply' }).click();
+    await reopened.locator('#shape-ids option[value="smoke"]').waitFor({ state: 'detached', timeout: 10000 });
+    assert.doesNotMatch(await diagramImage(reopened), /Desktop fixture/);
+    await vscode.commands.executeCommand('workbench.action.files.save');
+    await waitFor('the saved deletion', async () => {
+      const data = JSON.parse(await fs.readFile(uri.fsPath, 'utf8'));
+      return Object.keys(data.shapes).length === 0;
+    });
+    console.log('Deleted the shape through the Webview and saved the empty diagram');
   } finally {
     await browser.close();
   }
