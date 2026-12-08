@@ -12,6 +12,9 @@
     "virtualWorkspaces": { "supported": false }
   },
   "contributes": {
+    "commands": [
+      { "command": "diaglet.newDiagram", "title": "Diaglet: New Diagram" }
+    ],
     "customEditors": [
       {
         "viewType": "diaglet.diagramEditor",
