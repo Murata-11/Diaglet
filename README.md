@@ -21,16 +21,21 @@ save(diagram, "flow.diaglet")
 
 テストは `python -m unittest discover -s tests -v` で実行できます。
 
+既存ファイルに保存するには、そのパスから `load()` したオブジェクトを編集して `save()` します。版が変わっていれば `DiagramError.code == "save_conflict"` になり、ディスク上の版と手元の編集が保持されます。最新ファイルを再読込し、自分の変更を確認して適用し直してください。新規作成と同じオブジェクトでの連続保存にも `save()` を使えます。
+
+SDK の書き手同士は、同じ解決済みパスに対して同一ディレクトリの `.diaglet-*.lock` で版の照合と保存を直列化します。このロックファイルは利用中に削除しないでください。VS Code の保存やファイルを直接変更するツールはロックに参加しません。SDK は照合前の変更を検出できますが、照合から置換までの間に行われる外部書き込みは保護対象外です。
+
 ## 図面の確認
 
 PNG を出力するときは、ローカルの Inkscape 実行ファイルを PATH に置きます。Python SDK の実行時依存パッケージはありません。
 
 ```sh
-python -m examples.workflow /tmp/diaglet-demo
-python -m diaglet validate /tmp/diaglet-demo/flow.diaglet
-python -m diaglet inspect /tmp/diaglet-demo/flow.diaglet
-python -m diaglet render /tmp/diaglet-demo/flow.diaglet /tmp/diaglet-demo/preview.svg
-python -m diaglet render /tmp/diaglet-demo/flow.diaglet /tmp/diaglet-demo/crop.png --region 160 30 160 72 --padding 0 --scale 2
+demo=$(mktemp -d)
+python -m examples.workflow "$demo"
+python -m diaglet validate "$demo/flow.diaglet"
+python -m diaglet inspect "$demo/flow.diaglet"
+python -m diaglet render "$demo/flow.diaglet" "$demo/preview.svg"
+python -m diaglet render "$demo/flow.diaglet" "$demo/crop.png" --region 160 30 160 72 --padding 0 --scale 2
 ```
 
 `inspect` は図形の境界・隣接関係、実際に描画する接続線の点列、図面範囲、境界矩形の重なりを JSON で返します。図形の境界矩形は `[x, y, 幅, 高さ]` です。Python からは `diaglet.geometry.observe`、`diaglet.render.render_svg`、`diaglet.render.render_png` に未保存の `Diagram` を渡せます。

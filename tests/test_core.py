@@ -1,6 +1,8 @@
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Barrier
 import unittest
 from unittest.mock import patch
 
@@ -97,13 +99,74 @@ class StorageTest(unittest.TestCase):
             diagram = two_shapes()
             save(diagram, path)
             old = path.read_bytes()
+            files = set(path.parent.iterdir())
             diagram.set_label("input", "更改")
             with patch("diaglet.storage.os.replace", side_effect=PermissionError("simulated")):
                 with self.assertRaises(DiagramError) as error:
                     save(diagram, path)
             self.assertEqual(error.exception.code, "write_failed")
             self.assertEqual(path.read_bytes(), old)
-            self.assertEqual(list(path.parent.iterdir()), [path])
+            self.assertEqual(set(path.parent.iterdir()), files)
+            save(diagram, path)
+            self.assertEqual(load(path).to_dict(), diagram.to_dict())
+
+    def test_stale_save_preserves_the_first_edit_and_allows_explicit_retry(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "example.diaglet"
+            save(two_shapes(), path)
+            first, second = load(path), load(path)
+            first.update_geometry("input", x=45)
+            save(first, path)
+            newer = path.read_bytes()
+            second.update_geometry("input", y=30)
+            with self.assertRaises(DiagramError) as error:
+                save(second, path)
+            self.assertEqual(error.exception.code, "save_conflict")
+            self.assertEqual(error.exception.path, str(path))
+            self.assertEqual(path.read_bytes(), newer)
+            self.assertEqual(second.to_dict()["shapes"]["input"]["geometry"]["y"], 30)
+
+            latest = load(path)
+            latest.update_geometry("input", y=30)
+            save(latest, path)
+            geometry = load(path).to_dict()["shapes"]["input"]["geometry"]
+            self.assertEqual((geometry["x"], geometry["y"]), (45, 30))
+
+    def test_creation_repeated_saves_and_untracked_existing_file(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "example.diaglet"
+            original = two_shapes()
+            save(original, path)
+            original.set_label("input", "保存後")
+            save(original, path)
+            save(original, path)
+            previous = path.read_bytes()
+            with self.assertRaises(DiagramError) as error:
+                save(Diagram(), path)
+            self.assertEqual(error.exception.code, "save_conflict")
+            self.assertEqual(path.read_bytes(), previous)
+
+    def test_competing_sdk_writers_have_one_winner(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "example.diaglet"
+            save(two_shapes(), path)
+            ready = Barrier(2)
+
+            def edit(x):
+                document = load(path)
+                document.update_geometry("input", x=x)
+                ready.wait(timeout=5)
+                try:
+                    save(document, path)
+                except DiagramError as error:
+                    return error.code, x
+                return "saved", x
+
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                results = dict(executor.map(edit, (45, 60)))
+            self.assertEqual(set(results), {"saved", "save_conflict"})
+            geometry = load(path).to_dict()["shapes"]["input"]["geometry"]
+            self.assertEqual(geometry["x"], results["saved"])
 
     def test_rejects_unsafe_or_invalid_external_input(self):
         cases = {

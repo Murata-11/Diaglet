@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager
 from copy import deepcopy
+from pathlib import Path
 from typing import Any, Iterator
 
 from .errors import DiagramError
@@ -17,6 +18,7 @@ class Diagram:
         validate(data)
         self._data = deepcopy(data)
         self._transaction_active = False
+        self._file_revisions: dict[Path, bytes] = {}
 
     def to_dict(self) -> dict[str, Any]:
         """Return a detached snapshot with all document fields."""
