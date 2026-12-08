@@ -47,3 +47,21 @@ python -m diaglet render "$demo/flow.diaglet" "$demo/crop.png" --region 160 30 1
 SDK をローカル Python 環境へ `python -m pip install .` で導入します。VS Code の **Diaglet: Python Path** にその環境の Python 実行ファイルを設定してください。VS Code が入った環境で、リポジトリのルートから `code --extensionDevelopmentPath="$PWD/vscode"` を起動し、サンプルの `flow.diaglet` を **Diaglet Diagram** で開きます。**Reopen Editor With…** からテキストエディタへ切り替えられます。
 
 フォームから図形の追加、座標移動、削除を実行できます。接続が残る図形の削除は Python 側の参照検証で拒否されます。変更結果は VS Code のテキスト文書に反映され、保存は VS Code の操作で行います。
+
+## Python で図面の変更を確認する
+
+```python
+from diaglet import load, save
+from diaglet.diff import apply_changes, compare
+
+before = load("flow.diaglet")
+after = load("proposed.diaglet")
+review = compare(before, after)
+print(review.to_dict())
+
+# output 図形に対応する変更を確認したうえで選択する。
+approved = apply_changes(before, review, [("shapes", "output")])
+save(approved, "flow.diaglet")
+```
+
+選択に必要な変更が含まれず参照が切れると、適用はエラーになります。比較元が変わっていれば `stale_base` が返ります。適用は別の図面を返し、ディスクへの保存は `save` で明示します。
