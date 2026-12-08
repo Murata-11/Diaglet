@@ -154,6 +154,68 @@ save(diagram, filename)
     assert.equal(await fs.readFile(uri.fsPath, 'utf8'), externalBytes);
     console.log('Saved the unsaved version to a new file with Save As and kept the external version');
 
+    await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+    const basePath = path.join(path.dirname(uri.fsPath), 'review-base.diaglet');
+    const targetPath = path.join(path.dirname(uri.fsPath), 'review-target.diaglet');
+    const shape = (x, label) => ({
+      kind: 'rectangle', geometry: { x, y: 0, width: 100, height: 52 }, label,
+    });
+    const reviewBase = {
+      version: 1, shapes: { a: shape(0, 'Keep me'), b: shape(150, 'Keep this too') },
+      connections: { link: { source: 'a', target: 'b' } },
+    };
+    const reviewTarget = {
+      version: 1, shapes: { a: shape(45, 'Selected update'), c: shape(300, 'Unselected') },
+      connections: {},
+    };
+    const original = JSON.stringify(reviewBase);
+    const proposal = JSON.stringify(reviewTarget);
+    await fs.writeFile(basePath, original);
+    await fs.writeFile(targetPath, proposal);
+    await vscode.commands.executeCommand('vscode.openWith', vscode.Uri.file(basePath), 'diaglet.diagramEditor');
+    const reviewFrame = await editorFrame(browser);
+    await reviewFrame.getByRole('button', { name: 'Compare Saved Diagram…' }).click();
+    const picker = reviewFrame.page().locator('.quick-input-widget:visible input').first();
+    await picker.fill(targetPath, { timeout: 10000 });
+    await picker.press('Enter');
+    await waitFor('four rows from the saved diagrams', async () => (
+      await reviewFrame.locator('#review-changes li').count() === 4
+    ));
+    const apply = reviewFrame.getByRole('button', { name: 'Apply Selected to Preview' });
+    assert.equal(await apply.isDisabled(), true);
+    const remove = reviewFrame.getByRole('checkbox', { name: 'shapes / b / remove' });
+    await remove.check();
+    await apply.click();
+    await waitFor('the reference refusal', async () => (
+      (await reviewFrame.locator('#review-status').textContent()).includes('/connections/link/target')
+    ));
+    assert.match(await diagramImage(reviewFrame), /Keep this too/);
+    assert.equal(await fs.readFile(basePath, 'utf8'), original);
+    await remove.uncheck();
+    await reviewFrame.getByRole('checkbox', { name: 'shapes / a / modify' }).check();
+    await apply.click();
+    await waitFor('the selected change in the preview', async () => (
+      (await diagramImage(reviewFrame)).includes('Selected update')
+    ));
+    assert.match(await diagramImage(reviewFrame), /Keep this too/);
+    assert.doesNotMatch(await diagramImage(reviewFrame), /Unselected/);
+    assert.equal(await fs.readFile(basePath, 'utf8'), original);
+    await vscode.commands.executeCommand('workbench.action.files.save');
+    const approved = JSON.parse(await fs.readFile(basePath, 'utf8'));
+    assert.deepEqual(approved.shapes, { a: reviewTarget.shapes.a, b: reviewBase.shapes.b });
+    assert.deepEqual(approved.connections, reviewBase.connections);
+    assert.equal(await fs.readFile(targetPath, 'utf8'), proposal);
+    await reviewFrame.getByRole('button', { name: 'Compare Saved Diagram…' }).click();
+    await picker.fill(targetPath, { timeout: 10000 });
+    await picker.press('Enter');
+    await waitFor('the three remaining changes after re-comparing', async () => (
+      await reviewFrame.locator('#review-changes li').count() === 3
+    ));
+    assert.equal(await reviewFrame.getByRole('checkbox', { name: 'shapes / a / modify' }).count(), 0);
+    assert.equal(await apply.isDisabled(), true);
+    console.log('Reviewed saved diagrams, rejected a dangling connection, saved one selected change, and re-compared');
+
+
   } finally {
     await browser.close();
   }

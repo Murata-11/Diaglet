@@ -3,6 +3,7 @@
 const { randomBytes } = require('node:crypto');
 const vscode = require('vscode');
 const { DiagramDocument, core } = require('./document');
+const { Review } = require('./review');
 
 class DiagramEditor {
   constructor(extensionUri) {
@@ -39,6 +40,7 @@ class DiagramEditor {
     const webview = panel.webview;
     const media = vscode.Uri.joinPath(this.extensionUri, 'media');
     webview.options = { enableScripts: true, localResourceRoots: [media] };
+    const review = new Review(document, webview);
     webview.html = this.html(webview, media);
 
     let disposed = false;
@@ -87,18 +89,27 @@ class DiagramEditor {
         await refresh();
         return;
       }
-      if (disposed || editing || message.type !== 'edit') {
+      if (disposed || editing || !['edit', 'reviewCompare', 'reviewApply'].includes(message.type)) {
         return;
       }
       editing = true;
       try {
+        if (message.type === 'reviewCompare') {
+          await review.compare();
+          return;
+        }
         await document.enqueue(async () => {
-          if (message.version !== document.version) {
+          if (message.type === 'edit' && message.version !== document.version) {
             status('The document changed. Review the latest preview before retrying.');
             return;
           }
           const before = document.text;
-          const { document: after } = await core({ document: before, edit: message.edit });
+          const after = message.type === 'reviewApply'
+            ? await review.apply(message.id, message.selected)
+            : (await core({ document: before, edit: message.edit })).document;
+          if (message.type === 'reviewApply' && !disposed) {
+            void webview.postMessage({ type: 'reviewApplied' });
+          }
           if (disposed || after === before) {
             return;
           }
@@ -120,7 +131,12 @@ class DiagramEditor {
           });
         });
       } catch (error) {
-        status(error.message);
+        if (message.type === 'edit') {
+          status(error.message);
+        } else if (!disposed) {
+          const detail = error.path ? ` (${error.path})` : '';
+          void webview.postMessage({ type: 'reviewStatus', text: error.message + detail });
+        }
       } finally {
         editing = false;
         if (!disposed) {
@@ -174,6 +190,14 @@ class DiagramEditor {
 </form>
 <p id="notice" role="status" hidden></p>
 <p id="status" role="status">Loading diagram…</p>
+<section aria-label="Diagram review">
+  <button id="review-compare" type="button">Compare Saved Diagram…</button>
+  <p id="review-status" role="status" hidden></p>
+  <div id="review-results" hidden>
+    <ul id="review-changes"></ul>
+    <button id="review-apply" type="button" disabled>Apply Selected to Preview</button>
+  </div>
+</section>
 <img id="preview" alt="Diagram preview" hidden>
 <script nonce="${nonce}" src="${script}"></script>
 </body>

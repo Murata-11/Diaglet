@@ -37,3 +37,14 @@ button {
   background: white;
   max-width: 100%;
 }
+#review-changes {
+  padding-inline-start: 1.4rem;
+}
+#review-changes label {
+  display: inline-flex;
+  align-items: center;
+}
+#review-changes pre {
+  overflow: auto;
+  max-height: 14rem;
+}

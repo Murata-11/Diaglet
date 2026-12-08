@@ -8,12 +8,44 @@ import sys
 from typing import Any
 
 from .core import Diagram
+from .diff import apply_changes, compare
 from .errors import DiagramError
 from .render import render_svg
 from .storage import MAX_DOCUMENT_BYTES, _read_document, dumps, loads, save
 from .validation import object_fields
 
 MAX_REQUEST_BYTES = 6 * MAX_DOCUMENT_BYTES + 4096
+
+
+def _local_path(name: Any, field: str) -> str:
+    if type(name) is not str or not Path(name).is_absolute() or "\0" in name:
+        raise DiagramError("invalid_request", field, "Expected a local absolute file path")
+    return name
+
+
+def _review_request(request: dict[str, Any]) -> dict[str, Any]:
+    operation = request["review"]
+    required = {"review", "base", "target", "base_revision"}
+    if operation == "apply":
+        required |= {"target_revision", "selected"}
+    elif operation != "compare":
+        raise DiagramError("invalid_request", "/review", "Unsupported review operation")
+    object_fields(request, required, set(), "")
+    _, before, base_revision = _read_document(_local_path(request["base"], "/base"))
+    if base_revision.hex() != request["base_revision"]:
+        raise DiagramError("stale_base", "/base", "The base file changed. Reload it before reviewing.")
+    _, after, target_revision = _read_document(_local_path(request["target"], "/target"))
+    if operation == "apply" and target_revision.hex() != request["target_revision"]:
+        raise DiagramError("stale_target", "/target", "The comparison file changed. Compare it again.")
+    base = loads(before)
+    diff = compare(base, loads(after))
+    if operation == "compare":
+        return {**diff.to_dict(), "target_revision": target_revision.hex()}
+
+    selection = request["selected"]
+    if type(selection) is not list or not selection or any(type(key) is not list for key in selection):
+        raise DiagramError("invalid_selection", "/selected", "Select one or more changes")
+    return {"document": dumps(apply_changes(base, diff, (tuple(key) for key in selection)))}
 
 
 def _file_request(request: dict[str, Any]) -> dict[str, Any]:
@@ -28,9 +60,7 @@ def _file_request(request: dict[str, Any]) -> dict[str, Any]:
     else:
         raise DiagramError("invalid_request", "/file", "Unsupported file operation")
 
-    name = request["path"]
-    if type(name) is not str or not Path(name).is_absolute() or "\0" in name:
-        raise DiagramError("invalid_request", "/path", "Expected a local absolute file path")
+    name = _local_path(request["path"], "/path")
     if action == "open":
         _, content, revision = _read_document(name)
         loads(content)
@@ -54,8 +84,11 @@ def _file_request(request: dict[str, Any]) -> dict[str, Any]:
 
 def handle_request(request: Any) -> dict[str, Any]:
     """Preview or apply an SDK operation to the supplied document snapshot."""
-    if type(request) is dict and "file" in request:
-        return _file_request(request)
+    if type(request) is dict:
+        if "file" in request:
+            return _file_request(request)
+        if "review" in request:
+            return _review_request(request)
     object_fields(request, {"document"}, {"edit"}, "")
     document = request["document"]
     if type(document) is not str:
