@@ -7,8 +7,13 @@ const operation = document.querySelector('#operation');
 const status = document.querySelector('#status');
 const notice = document.querySelector('#notice');
 const preview = document.querySelector('#preview');
-const ids = document.querySelector('#shape-ids');
 const input = (id) => document.getElementById(id);
+const canvas = input('canvas');
+const overlay = input('selection-overlay');
+const shapeSelection = input('shape-selection');
+const selectionStatus = input('selection-status');
+const selection = new ShapeSelection();
+const ids = document.querySelector('#shape-ids');
 let version = null;
 let editing = false;
 let reviewId = null;
@@ -20,6 +25,122 @@ const reviewStatus = input('review-status');
 const reviewFilter = input('review-filter');
 const reviewVisual = input('review-visual');
 const selected = () => [...reviewChanges.querySelectorAll('li:not([hidden]) input:checked')];
+
+function showSelection() {
+  const chosen = selection.ids();
+  selectionStatus.textContent = chosen.length
+    ? `${chosen.length} selected · focus: ${selection.focus}`
+    : '0 selected';
+  for (const target of overlay.querySelectorAll('[data-shape-id]')) {
+    const id = target.dataset.shapeId;
+    target.dataset.selected = String(selection.selected.has(id));
+    target.dataset.focus = String(selection.focus === id);
+    target.setAttribute('aria-pressed', String(selection.selected.has(id)));
+  }
+  for (const button of shapeSelection.querySelectorAll('button')) {
+    button.setAttribute('aria-pressed', String(selection.selected.has(button.dataset.shapeId)));
+  }
+}
+
+function showShapeTargets(shapes, viewBox) {
+  const active = document.activeElement;
+  const surface = overlay.contains(active) ? overlay
+    : shapeSelection.contains(active) ? shapeSelection : null;
+  const activeId = surface ? active.dataset.shapeId : null;
+  overlay.setAttribute('viewBox', viewBox);
+  overlay.setAttribute('preserveAspectRatio', 'none');
+  overlay.replaceChildren();
+  shapeSelection.replaceChildren();
+  for (const { id, kind, geometry } of shapes) {
+    const target = document.createElementNS('http://www.w3.org/2000/svg',
+      kind === 'ellipse' ? 'ellipse' : 'rect');
+    target.dataset.shapeId = id;
+    target.setAttribute('tabindex', '0');
+    target.setAttribute('role', 'button');
+    target.setAttribute('aria-label', `Select shape ${id}`);
+    if (kind === 'ellipse') {
+      target.setAttribute('cx', geometry.x + geometry.width / 2);
+      target.setAttribute('cy', geometry.y + geometry.height / 2);
+      target.setAttribute('rx', geometry.width / 2);
+      target.setAttribute('ry', geometry.height / 2);
+    } else {
+      for (const field of ['x', 'y', 'width', 'height']) {
+        target.setAttribute(field, geometry[field]);
+      }
+    }
+    overlay.append(target);
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.shapeId = id;
+    button.textContent = id;
+    button.setAttribute('aria-label', `Select shape ${id}`);
+    shapeSelection.append(button);
+  }
+  showSelection();
+  if (surface && !active.isConnected && document.activeElement === document.body) {
+    const replacement = [...surface.querySelectorAll('[data-shape-id]')]
+      .find((target) => target.dataset.shapeId === activeId);
+    (replacement || canvas).focus({ preventScroll: true });
+  }
+}
+
+function activateShape(id, event) {
+  if (selection.activate(id, event.shiftKey || event.ctrlKey || event.metaKey)) {
+    showSelection();
+  }
+}
+
+function canvasKeyTarget(event) {
+  const target = event.target;
+  return !event.defaultPrevented && !event.isComposing && event.keyCode !== 229
+    && target instanceof Element && canvas.contains(target)
+    && !target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
+}
+
+overlay.addEventListener('click', (event) => {
+  const target = event.target.closest('[data-shape-id]');
+  if (target) {
+    activateShape(target.dataset.shapeId, event);
+    canvas.focus({ preventScroll: true });
+  }
+});
+overlay.addEventListener('keydown', (event) => {
+  if (canvasKeyTarget(event) && (event.key === 'Enter' || event.key === ' ')) {
+    const target = event.target.closest('[data-shape-id]');
+    if (target) {
+      event.preventDefault();
+      activateShape(target.dataset.shapeId, event);
+    }
+  }
+});
+shapeSelection.addEventListener('click', (event) => {
+  const target = event.target.closest('button[data-shape-id]');
+  if (target) activateShape(target.dataset.shapeId, event);
+});
+window.addEventListener('keydown', (event) => {
+  if (!canvasKeyTarget(event)) return;
+  if (event.key === 'Escape' && selection.ids().length) {
+    selection.clear();
+    showSelection();
+    event.preventDefault();
+    return;
+  }
+  if (editing || version === null || !selection.ids().length) {
+    return;
+  }
+  const directions = {
+    ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
+  };
+  const delta = directions[event.key];
+  if (!delta || event.altKey || event.ctrlKey || event.metaKey) return;
+  event.preventDefault();
+  editing = true;
+  updateControls();
+  vscode.postMessage({
+    type: 'edit', version,
+    edit: { operation: 'move_many', ids: selection.ids(), dx: delta[0], dy: delta[1] },
+  });
+});
 
 function updateReviewFilter() {
   for (const item of reviewChanges.children) {
@@ -139,6 +260,9 @@ window.addEventListener('message', ({ data }) => {
     version = data.version;
     preview.src = `data:image/svg+xml;base64,${data.image}`;
     preview.hidden = false;
+    canvas.hidden = false;
+    selection.setAvailable(data.shape_ids);
+    showShapeTargets(data.shape_geometry, data.view_box);
     ids.replaceChildren(...data.shape_ids.map((id) => {
       const option = document.createElement('option');
       option.value = id;
@@ -159,6 +283,8 @@ window.addEventListener('message', ({ data }) => {
   } else if (data.type === 'previewError') {
     version = null;
     preview.hidden = true;
+    canvas.hidden = true;
+    selection.setAvailable([]);
     status.textContent = data.text;
   } else if (data.type === 'notice') {
     notice.textContent = data.text;

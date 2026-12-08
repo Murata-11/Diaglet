@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import sys
 from typing import Any
+from xml.etree import ElementTree as ET
 
 from .core import Diagram
 from .diff import apply_changes, compare
@@ -13,7 +14,7 @@ from .errors import DiagramError
 from .git_review import snapshot
 from .render import render_svg
 from .storage import MAX_DOCUMENT_BYTES, _read_document, dumps, loads, save
-from .validation import object_fields
+from .validation import number, object_fields
 from .visual_diff import _render_review, review_rows
 
 MAX_REQUEST_BYTES = 6 * MAX_DOCUMENT_BYTES + 4096
@@ -138,9 +139,16 @@ def handle_request(request: Any) -> dict[str, Any]:
     diagram = loads(document)
     if "edit" not in request:
         svg = render_svg(diagram)
+        shapes = diagram.to_dict()["shapes"]
         return {
             "image": base64.b64encode(svg).decode("ascii"),
-            "shape_ids": sorted(diagram.to_dict()["shapes"]),
+            "shape_ids": sorted(shapes),
+            "view_box": ET.fromstring(svg).attrib["viewBox"],
+            "shape_geometry": [
+                {"id": shape_id, "kind": shapes[shape_id]["kind"],
+                 "geometry": shapes[shape_id]["geometry"]}
+                for shape_id in sorted(shapes)
+            ],
         }
 
     edit = request["edit"]
@@ -157,6 +165,22 @@ def handle_request(request: Any) -> dict[str, Any]:
         if edit["x"] is None or edit["y"] is None:
             raise DiagramError("invalid_number", "/edit", "Move requires both coordinates")
         diagram.update_geometry(edit["id"], x=edit["x"], y=edit["y"])
+    elif operation == "move_many":
+        object_fields(edit, {"operation", "ids", "dx", "dy"}, set(), "/edit")
+        ids = edit["ids"]
+        shapes = diagram.to_dict()["shapes"]
+        if (type(ids) is not list or not ids or any(type(shape_id) is not str for shape_id in ids)
+                or len(ids) != len(set(ids)) or any(shape_id not in shapes for shape_id in ids)):
+            raise DiagramError("invalid_selection", "/edit/ids", "Select existing, distinct shape IDs")
+        number(edit["dx"], "/edit/dx")
+        number(edit["dy"], "/edit/dy")
+        if edit["dx"] == 0 and edit["dy"] == 0:
+            return {"document": document}
+        with diagram.transaction() as draft:
+            for shape_id in ids:
+                geometry = shapes[shape_id]["geometry"]
+                draft.update_geometry(shape_id, x=geometry["x"] + edit["dx"],
+                                      y=geometry["y"] + edit["dy"])
     elif operation == "delete":
         object_fields(edit, fields, set(), "/edit")
         diagram.delete_shape(edit["id"])

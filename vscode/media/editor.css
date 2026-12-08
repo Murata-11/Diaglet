@@ -36,6 +36,41 @@ button {
 #preview {
   background: white;
   max-width: 100%;
+  display: block;
+}
+#canvas-stage {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+}
+#selection-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+#selection-overlay [data-shape-id] {
+  fill: transparent;
+  stroke: transparent;
+  pointer-events: all;
+  cursor: pointer;
+}
+#selection-overlay [data-selected="true"] {
+  stroke: #2563eb;
+  stroke-width: 3;
+}
+#selection-overlay [data-focus="true"] {
+  stroke: #f59e0b;
+  stroke-width: 4;
+}
+#shape-selection {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+#shape-selection button[aria-pressed="true"] {
+  outline: 2px solid var(--vscode-focusBorder, #2563eb);
 }
 #review-changes {
   padding-inline-start: 1.4rem;

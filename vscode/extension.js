@@ -162,6 +162,7 @@ class DiagramEditor {
   html(webview, media) {
     const nonce = randomBytes(18).toString('base64');
     const script = webview.asWebviewUri(vscode.Uri.joinPath(media, 'editor.js'));
+    const selectionScript = webview.asWebviewUri(vscode.Uri.joinPath(media, 'selection.js'));
     const stylesheet = webview.asWebviewUri(vscode.Uri.joinPath(media, 'editor.css'));
     return `<!doctype html>
 <html lang="en">
@@ -215,7 +216,16 @@ class DiagramEditor {
     <button id="review-apply" type="button" disabled>Apply Visible Selection to Preview</button>
   </div>
 </section>
-<img id="preview" alt="Diagram preview" hidden>
+<section id="canvas" aria-label="Diagram canvas" tabindex="0" hidden>
+  <div id="canvas-stage">
+    <img id="preview" alt="Diagram preview" hidden>
+    <svg id="selection-overlay" aria-label="Shape selection"></svg>
+  </div>
+  <p id="selection-status" role="status">0 selected</p>
+  <div id="shape-selection" aria-label="Shapes"></div>
+  <p>Click a shape; Shift/Ctrl/Cmd-click adds or removes it. Arrow keys move the selection by one diagram unit. Esc clears selection.</p>
+</section>
+<script nonce="${nonce}" src="${selectionScript}"></script>
 <script nonce="${nonce}" src="${script}"></script>
 </body>
 </html>`;

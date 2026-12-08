@@ -290,7 +290,62 @@ save(diagram, filename)
     assert.equal((await git('show', 'HEAD:git-review.diaglet')).stdout, proposal);
     console.log('Compared the saved working diagram with a pinned Git commit and saved only the selected change');
 
-
+    await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+    const selectionPath = path.join(path.dirname(uri.fsPath), 'selection.diaglet');
+    const selectionBase = {
+      version: 1,
+      shapes: {
+        a: shape(0, 'A'), b: shape(150, 'B'), c: shape(300, 'C'),
+      },
+      connections: {
+        route: { source: 'a', target: 'c', waypoints: [[120, 80], [280, 80]] },
+      },
+    };
+    const selectionText = JSON.stringify(selectionBase);
+    await fs.writeFile(selectionPath, selectionText);
+    await vscode.commands.executeCommand('vscode.openWith', vscode.Uri.file(selectionPath), 'diaglet.diagramEditor');
+    const selectionFrame = await editorFrame(browser);
+    const canvas = selectionFrame.locator('#canvas');
+    const hotspot = (id) => selectionFrame.locator(`#selection-overlay [data-shape-id="${id}"]`);
+    await hotspot('a').click();
+    await hotspot('b').click({ modifiers: ['Shift'] });
+    assert.match(await selectionFrame.locator('#selection-status').textContent(), /2 selected · focus: b/);
+    assert.equal(vscode.window.tabGroups.activeTabGroup.activeTab.isDirty, false);
+    assert.equal(await fs.readFile(selectionPath, 'utf8'), selectionText);
+    await hotspot('b').click({ modifiers: ['Shift'] });
+    assert.match(await selectionFrame.locator('#selection-status').textContent(), /1 selected · focus: a/);
+    await hotspot('b').click({ modifiers: ['Shift'] });
+    await canvas.focus();
+    await canvas.press('Escape');
+    assert.match(await selectionFrame.locator('#selection-status').textContent(), /0 selected/);
+    assert.equal(vscode.window.tabGroups.activeTabGroup.activeTab.isDirty, false);
+    await hotspot('a').click();
+    await hotspot('b').click({ modifiers: ['Shift'] });
+    await canvas.focus();
+    await canvas.press('ArrowRight');
+    await waitFor('two selected shapes to move in one edit', async () => (
+      await hotspot('a').getAttribute('x') === '1'
+      && await hotspot('b').getAttribute('x') === '151'
+    ));
+    assert.equal(await hotspot('c').getAttribute('x'), '300');
+    assert.equal(vscode.window.tabGroups.activeTabGroup.activeTab.isDirty, true);
+    await vscode.commands.executeCommand('undo');
+    await waitFor('one undo to restore both selected shapes', async () => (
+      await hotspot('a').getAttribute('x') === '0'
+      && await hotspot('b').getAttribute('x') === '150'
+    ));
+    await vscode.commands.executeCommand('redo');
+    await waitFor('one redo to move both selected shapes', async () => (
+      await hotspot('a').getAttribute('x') === '1'
+      && await hotspot('b').getAttribute('x') === '151'
+    ));
+    await vscode.commands.executeCommand('workbench.action.files.save');
+    const selectionSaved = JSON.parse(await fs.readFile(selectionPath, 'utf8'));
+    assert.equal(selectionSaved.shapes.a.geometry.x, 1);
+    assert.equal(selectionSaved.shapes.b.geometry.x, 151);
+    assert.deepEqual(selectionSaved.shapes.c, selectionBase.shapes.c);
+    assert.deepEqual(selectionSaved.connections, selectionBase.connections);
+    console.log('Selected and toggled two canvas shapes without dirtying; moved both with one undo and preserved the third shape and route');
 
   } finally {
     await browser.close();
