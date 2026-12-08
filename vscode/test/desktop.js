@@ -23,8 +23,15 @@ async function editorFrame(browser) {
     for (const context of browser.contexts()) {
       for (const page of context.pages()) {
         for (const frame of page.frames()) {
-          if (await frame.locator('#edit #controls:not([disabled])').count()) {
-            return frame;
+          try {
+            if (await frame.locator('#edit #controls:not([disabled])').count()) {
+              return frame;
+            }
+          } catch (error) {
+            if (!/Execution context was destroyed|Frame was detached/i.test(error.message)) {
+              throw error;
+            }
+            // Reopening a webview can replace its frame while the scan is running.
           }
         }
       }
