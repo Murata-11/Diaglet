@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import sys
 
+from .debug import render_debug_png, render_debug_svg
 from .errors import DiagramError
 from .geometry import observe
 from .render import render_png, render_svg
@@ -17,7 +18,7 @@ def main() -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     for command, help_text in (
         ("validate", "validate a diagram file"),
-        ("inspect", "print bounds, routes, adjacency, and bounding-box overlaps"),
+        ("inspect", "print geometry, adjacency, overlaps, and connection intersections"),
     ):
         subparser = commands.add_parser(command, help=help_text)
         subparser.add_argument("source", type=Path)
@@ -28,6 +29,7 @@ def main() -> int:
     render.add_argument("--padding", type=float, default=16)
     render.add_argument("--scale", type=float, default=1)
     render.add_argument("--background")
+    render.add_argument("--debug", action="store_true", help="mark connection crossings and shape collisions")
     args = parser.parse_args()
 
     try:
@@ -37,7 +39,8 @@ def main() -> int:
         elif args.command == "inspect":
             print(json.dumps(observe(diagram), ensure_ascii=False, sort_keys=True, allow_nan=False))
         else:
-            renderers = {".svg": render_svg, ".png": render_png}
+            renderers = ({".svg": render_debug_svg, ".png": render_debug_png} if args.debug
+                         else {".svg": render_svg, ".png": render_png})
             renderer = renderers.get(args.output.suffix.lower())
             if renderer is None:
                 raise DiagramError("invalid_output", str(args.output), "Expected .svg or .png output")
