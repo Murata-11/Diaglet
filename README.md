@@ -75,3 +75,13 @@ VS Code では、保存済みの図面を開き **Compare Saved Diagram…** か
 SDK では `diaglet.visual_diff.render_diff_svg(before, after)` と `render_diff_png(before, after)` が画像バイト列を返します。絞り込みは `operation="add"`、`"remove"`、`"modify"` を指定します。PNG はローカルの Inkscape を使用します。
 
 保存済み作業図面を過去の Git 版と比較するには **Compare with Git Commit…** を使い、`HEAD` またはローカルのコミット ID を入力します。対象は同じリポジトリ相対パスの図面です。表示された完全なコミット ID が適用やフィルター切り替えでも使われます。Git は `--no-lazy-fetch` 対応版が必要です。ローカルにコミットや図面の内容がなければエラーを表示します。
+
+### 接続線の交差・衝突を確認する
+
+```sh
+python -m diaglet inspect flow.diaglet
+python -m diaglet render flow.diaglet diagnostics.svg --debug
+python -m diaglet render flow.diaglet diagnostics.png --debug
+```
+
+`inspect` の `connection_crossings` に接続 ID の組と `point`、`connection_shape_collisions` に接続 ID、図形 ID、通過区間の `entry` と `exit` が入ります。例えば水平線と垂直線の交差は `{"connection_ids":["horizontal","vertical"],"point":[20.0,0.0]}` と返ります。Python では `diaglet.geometry.observe(diagram)` から同じ結果を取得できます。デバッグ画像は交点を丸、通過区間の端を四角で表示します。

@@ -4,6 +4,7 @@ import math
 from typing import Any
 
 from .core import Diagram
+from .intersections import connection_observations
 
 Point = tuple[float, float]
 Bounds = tuple[float, float, float, float]
@@ -54,7 +55,7 @@ def union_bounds(bounds: list[Bounds]) -> Bounds:
 
 
 def observe(diagram: Diagram) -> dict[str, Any]:
-    """Return IDs, bounds, adjacency, drawn paths, and axis-aligned overlaps."""
+    """Return geometry and intersections for the same routes drawn in previews."""
     data = diagram.to_dict()
     shapes = data["shapes"]
     bounds = {item_id: shape_bounds(shapes[item_id]) for item_id in sorted(shapes)}
@@ -84,10 +85,13 @@ def observe(diagram: Diagram) -> dict[str, Any]:
                     "bounds": [other_x, top, overlap_width, overlap_height],
                 })
     overlap_order = sorted(overlaps, key=lambda item: item["ids"])
+    crossings, collisions = connection_observations(paths, data["connections"], shapes, bounds)
     return {
         "bounds": bounds,
         "adjacency": {shape_id: sorted(neighbors) for shape_id, neighbors in adjacency.items()},
         "routes": paths,
         "canvas": union_bounds([*bounds.values(), *((x, y, 0, 0) for points in paths.values() for x, y in points)]),
         "bounding_box_overlaps": overlap_order,
+        "connection_crossings": crossings,
+        "connection_shape_collisions": collisions,
     }
