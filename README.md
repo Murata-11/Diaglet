@@ -46,7 +46,9 @@ python -m diaglet render "$demo/flow.diaglet" "$demo/crop.png" --region 160 30 1
 
 SDK をローカル Python 環境へ `python -m pip install .` で導入します。VS Code の **Diaglet: Python Path** にその環境の Python 実行ファイルを設定してください。VS Code が入った環境で、リポジトリのルートから `code --extensionDevelopmentPath="$PWD/vscode"` を起動し、サンプルの `flow.diaglet` を **Diaglet Diagram** で開きます。**Reopen Editor With…** からテキストエディタへ切り替えられます。
 
-フォームから図形の追加、座標移動、削除を実行できます。接続が残る図形の削除は Python 側の参照検証で拒否されます。変更結果は VS Code のテキスト文書に反映され、保存は VS Code の操作で行います。
+フォームから図形の追加、座標移動、削除を実行できます。接続が残る図形の削除は Python 側の参照検証で拒否されます。変更結果は VS Code の図面エディタに反映され、保存は VS Code の通常の操作で行います。
+
+編集中にディスク上の版が変わると通知され、通常保存は拒否されます。未保存の図面を残すには **Save As** で新しいファイル名を指定してください。その後、元のファイルを開き直して外部の変更を確認し、必要な編集を適用し直せます。**File: Revert File** は未保存の編集を破棄してディスクの版を読み直します。編集がない場合、読み込み可能な外部変更は自動で反映されます。
 
 ## Python で図面の変更を確認する
 

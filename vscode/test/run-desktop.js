@@ -29,6 +29,7 @@ async function main() {
     await fs.writeFile(path.join(profile, 'User', 'settings.json'), JSON.stringify({
       'diaglet.pythonPath': python,
       'files.autoSave': 'off',
+      'files.simpleDialog.enable': true,
       'telemetry.telemetryLevel': 'off',
       'workbench.enableExperiments': false,
       'workbench.startupEditor': 'none',
@@ -41,11 +42,13 @@ async function main() {
     const port = await debugPort();
     await runTests({
       version: '1.100.3',
+      vscodeExecutablePath: process.env.DIAGLET_VSCODE_EXECUTABLE || undefined,
       cachePath: path.join(temporary, 'vscode'),
       extensionDevelopmentPath: path.resolve(__dirname, '..'),
       extensionTestsPath: path.join(__dirname, 'desktop.js'),
       extensionTestsEnv: {
         DIAGLET_TEST_FIXTURE: fixture,
+        DIAGLET_TEST_PYTHON: python,
         DIAGLET_TEST_DEBUG_PORT: String(port),
       },
       launchArgs: [

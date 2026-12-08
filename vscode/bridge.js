@@ -18,7 +18,7 @@ function runCore(python, request) {
       try {
         const response = JSON.parse(stdout);
         if (response.error) {
-          reject(new Error(response.error.message));
+          reject(Object.assign(new Error(response.error.message), response.error));
           return;
         }
         resolve(response);
