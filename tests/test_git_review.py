@@ -98,7 +98,10 @@ class GitReviewTest(unittest.TestCase):
     def test_missing_blob_is_reported_with_no_remote_lookup(self):
         commit = self.commit(self.diagram(10))
         blob = self.git("rev-parse", f"HEAD:{self.path.relative_to(self.root).as_posix()}").decode().strip()
-        (self.root / ".git" / "objects" / blob[:2] / blob[2:]).unlink()
+        loose_object = self.root / ".git" / "objects" / blob[:2] / blob[2:]
+        # Git for Windows creates loose objects with the read-only attribute.
+        loose_object.chmod(0o600)
+        loose_object.unlink()
         self.path.write_bytes(self.diagram(30))
         with self.assertRaises(DiagramError) as error:
             handle_request(self.request(commit))
