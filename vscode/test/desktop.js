@@ -1,10 +1,15 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const { execFile } = require('node:child_process');
 const fs = require('node:fs/promises');
+const path = require('node:path');
+const { promisify } = require('node:util');
 const { setTimeout: delay } = require('node:timers/promises');
 const { chromium } = require('playwright-core');
 const vscode = require('vscode');
+
+const exec = promisify(execFile);
 
 async function waitFor(description, check) {
   const deadline = Date.now() + 20000;
@@ -100,6 +105,55 @@ async function run() {
       return Object.keys(data.shapes).length === 0;
     });
     console.log('Deleted the shape through the Webview and saved the empty diagram');
+
+    await exec(process.env.DIAGLET_TEST_PYTHON, ['-I', '-c', `
+from diaglet import load, save
+import sys
+filename = sys.argv[1]
+diagram = load(filename)
+diagram.add_shape("external", x=0, y=0, width=100, height=52, label="SDK update")
+save(diagram, filename)
+`, uri.fsPath]);
+    await waitFor('clean SDK reload', async () => /SDK update/.test(await diagramImage(reopened)));
+    await reopened.locator('#operation').selectOption('move');
+    await reopened.locator('#id').fill('external');
+    await reopened.locator('#x').fill('33');
+    await reopened.locator('#y').fill('44');
+    await reopened.getByRole('button', { name: 'Apply' }).click();
+    await waitFor('dirty move', async () => /\bx="33" y="44"/.test(await diagramImage(reopened)));
+    await vscode.commands.executeCommand('undo');
+    await waitFor('undo preview', async () => /\bx="0" y="0"/.test(await diagramImage(reopened)));
+    await vscode.commands.executeCommand('redo');
+    await waitFor('redo preview', async () => /\bx="33" y="44"/.test(await diagramImage(reopened)));
+
+    const disk = JSON.parse(await fs.readFile(uri.fsPath, 'utf8'));
+    disk.shapes.external.label = 'External editor update';
+    const externalBytes = JSON.stringify(disk);
+    await fs.writeFile(uri.fsPath, externalBytes);
+    await waitFor('the conflict notice', async () => (
+      (await reopened.locator('#notice').textContent()).includes('changed on disk')
+    ));
+    await vscode.commands.executeCommand('workbench.action.files.save').catch(() => {});
+    assert.equal(await fs.readFile(uri.fsPath, 'utf8'), externalBytes);
+    assert.match(await diagramImage(reopened), /\bx="33" y="44"/);
+    assert.match(await diagramImage(reopened), /SDK update/);
+    const activeTab = vscode.window.tabGroups.activeTabGroup.activeTab;
+    assert.equal(activeTab.isDirty, true, 'a refused save must leave the editor dirty');
+    console.log('Rejected normal Save after an external write and kept both the disk and unsaved versions');
+
+    const recovery = path.join(path.dirname(uri.fsPath), 'recovered.diaglet');
+    const saveAs = vscode.commands.executeCommand('workbench.action.files.saveAs');
+    const input = reopened.page().locator('.quick-input-widget:visible input').first();
+    await input.fill(recovery, { timeout: 10000 });
+    await input.press('Enter');
+    await saveAs;
+    const recoveryData = JSON.parse(await fs.readFile(recovery, 'utf8'));
+    assert.equal(recoveryData.shapes.external.geometry.x, 33);
+    assert.equal(recoveryData.shapes.external.geometry.y, 44);
+    assert.equal(recoveryData.shapes.external.label, 'SDK update');
+    assert.equal(await fs.readFile(uri.fsPath, 'utf8'), externalBytes);
+    console.log('Saved the unsaved version to a new file with Save As and kept the external version');
+
   } finally {
     await browser.close();
   }

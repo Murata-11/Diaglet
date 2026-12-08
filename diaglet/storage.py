@@ -54,8 +54,8 @@ def dumps(diagram: Diagram) -> str:
     return result
 
 
-def load(path: str | os.PathLike[str]) -> Diagram:
-    """Open a local document without evaluating content or resolving assets."""
+def _read_document(path: str | os.PathLike[str]) -> tuple[Path, str, bytes]:
+    """Read content and its exact revision from the same file handle."""
     try:
         destination = Path(path).resolve()
         with destination.open("rb") as file:
@@ -65,10 +65,17 @@ def load(path: str | os.PathLike[str]) -> Diagram:
     if len(data) > MAX_DOCUMENT_BYTES:
         raise DiagramError("file_too_large", str(path), "Diagram exceeds the 16 MiB file limit")
     try:
-        diagram = loads(data.decode("utf-8"))
+        content = data.decode("utf-8")
     except UnicodeError as error:
         raise DiagramError("invalid_encoding", str(path), "Expected UTF-8") from error
-    diagram._file_revisions[destination] = sha256(data).digest()
+    return destination, content, sha256(data).digest()
+
+
+def load(path: str | os.PathLike[str]) -> Diagram:
+    """Open a local document without evaluating content or resolving assets."""
+    destination, content, revision = _read_document(path)
+    diagram = loads(content)
+    diagram._file_revisions[destination] = revision
     return diagram
 
 

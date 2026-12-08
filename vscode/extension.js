@@ -2,14 +2,40 @@
 
 const { randomBytes } = require('node:crypto');
 const vscode = require('vscode');
-const { runCore } = require('./bridge');
+const { DiagramDocument, core } = require('./document');
 
 class DiagramEditor {
   constructor(extensionUri) {
     this.extensionUri = extensionUri;
+    this.edits = new vscode.EventEmitter();
+    this.onDidChangeCustomDocument = this.edits.event;
   }
 
-  resolveCustomTextEditor(document, panel) {
+  dispose() {
+    this.edits.dispose();
+  }
+
+  openCustomDocument(uri, context) {
+    return DiagramDocument.open(uri, context);
+  }
+
+  saveCustomDocument(document, token) {
+    return document.save(document.uri, false, token);
+  }
+
+  saveCustomDocumentAs(document, destination, token) {
+    return document.save(destination, true, token);
+  }
+
+  revertCustomDocument(document, token) {
+    return document.revert(token);
+  }
+
+  backupCustomDocument(document, context) {
+    return document.backup(context.destination);
+  }
+
+  resolveCustomEditor(document, panel) {
     const webview = panel.webview;
     const media = vscode.Uri.joinPath(this.extensionUri, 'media');
     webview.options = { enableScripts: true, localResourceRoots: [media] };
@@ -20,8 +46,6 @@ class DiagramEditor {
     let refreshing = false;
     let refreshPending = false;
 
-    const python = () => vscode.workspace.getConfiguration('diaglet').get('pythonPath')
-      || (process.platform === 'win32' ? 'python' : 'python3');
     const status = (text) => {
       if (!disposed) {
         void webview.postMessage({ type: 'status', text });
@@ -42,7 +66,7 @@ class DiagramEditor {
           refreshPending = false;
           const version = document.version;
           try {
-            const preview = await runCore(python(), { document: document.getText() });
+            const preview = await core({ document: document.text });
             if (!disposed && version === document.version) {
               await webview.postMessage({ type: 'preview', version, ...preview });
             }
@@ -59,6 +83,7 @@ class DiagramEditor {
 
     const messages = webview.onDidReceiveMessage(async (message) => {
       if (message.type === 'ready') {
+        void webview.postMessage({ type: 'notice', text: document.notice });
         await refresh();
         return;
       }
@@ -67,27 +92,33 @@ class DiagramEditor {
       }
       editing = true;
       try {
-        if (message.version !== document.version) {
-          await refresh();
-          status('The document changed. Review the latest preview before retrying.');
-          return;
-        }
-        const version = document.version;
-        const result = await runCore(python(), { document: document.getText(), edit: message.edit });
-        if (disposed) {
-          return;
-        }
-        if (version !== document.version) {
-          await refresh();
-          status('The document changed during the edit. Review the latest preview before retrying.');
-          return;
-        }
-        const edit = new vscode.WorkspaceEdit();
-        edit.replace(document.uri, new vscode.Range(document.positionAt(0),
-          document.positionAt(document.getText().length)), result.document);
-        if (!await vscode.workspace.applyEdit(edit)) {
-          status('VS Code could not apply the edit.');
-        }
+        await document.enqueue(async () => {
+          if (message.version !== document.version) {
+            status('The document changed. Review the latest preview before retrying.');
+            return;
+          }
+          const before = document.text;
+          const { document: after } = await core({ document: before, edit: message.edit });
+          if (disposed || after === before) {
+            return;
+          }
+          const epoch = document.historyEpoch;
+          const restore = (text) => document.enqueue(() => {
+            if (epoch === document.historyEpoch) {
+              document.update(text);
+              if (document.text === document.savedText) {
+                document.scheduleDiskCheck();
+              }
+            }
+          });
+          document.update(after);
+          this.edits.fire({
+            document,
+            label: 'Edit diagram',
+            undo: () => restore(before),
+            redo: () => restore(after),
+          });
+        });
       } catch (error) {
         status(error.message);
       } finally {
@@ -97,10 +128,9 @@ class DiagramEditor {
         }
       }
     });
-    const changes = vscode.workspace.onDidChangeTextDocument((event) => {
-      if (event.document.uri.toString() === document.uri.toString() && event.contentChanges.length) {
-        void refresh();
-      }
+    const changes = document.onChange(() => {
+      void webview.postMessage({ type: 'notice', text: document.notice });
+      void refresh();
     });
     panel.onDidDispose(() => {
       disposed = true;
@@ -142,6 +172,7 @@ class DiagramEditor {
     <button type="submit">Apply</button>
   </fieldset>
 </form>
+<p id="notice" role="status" hidden></p>
 <p id="status" role="status">Loading diagram…</p>
 <img id="preview" alt="Diagram preview" hidden>
 <script nonce="${nonce}" src="${script}"></script>
@@ -152,7 +183,7 @@ class DiagramEditor {
 
 function activate(context) {
   const provider = new DiagramEditor(context.extensionUri);
-  context.subscriptions.push(vscode.window.registerCustomEditorProvider('diaglet.diagramEditor', provider, {
+  context.subscriptions.push(provider, vscode.window.registerCustomEditorProvider('diaglet.diagramEditor', provider, {
     supportsMultipleEditorsPerDocument: false,
   }));
 }

@@ -5,6 +5,7 @@ const form = document.querySelector('#edit');
 const controls = document.querySelector('#controls');
 const operation = document.querySelector('#operation');
 const status = document.querySelector('#status');
+const notice = document.querySelector('#notice');
 const preview = document.querySelector('#preview');
 const ids = document.querySelector('#shape-ids');
 const input = (id) => document.getElementById(id);
@@ -58,6 +59,9 @@ window.addEventListener('message', ({ data }) => {
     version = null;
     preview.hidden = true;
     status.textContent = data.text;
+  } else if (data.type === 'notice') {
+    notice.textContent = data.text;
+    notice.hidden = !data.text;
   } else if (data.type === 'status') {
     status.textContent = data.text;
   } else if (data.type === 'editEnded') {
