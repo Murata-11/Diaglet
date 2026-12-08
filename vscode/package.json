@@ -1,0 +1,35 @@
+{
+  "name": "diaglet",
+  "displayName": "Diaglet",
+  "description": "Edit local Diaglet diagrams through the Python SDK",
+  "version": "0.1.0",
+  "engines": { "vscode": "^1.85.0" },
+  "categories": ["Other"],
+  "main": "./extension.js",
+  "extensionKind": ["workspace"],
+  "capabilities": {
+    "untrustedWorkspaces": { "supported": false },
+    "virtualWorkspaces": { "supported": false }
+  },
+  "contributes": {
+    "customEditors": [
+      {
+        "viewType": "diaglet.diagramEditor",
+        "displayName": "Diaglet Diagram",
+        "selector": [{ "filenamePattern": "*.diaglet" }],
+        "priority": "default"
+      }
+    ],
+    "configuration": {
+      "title": "Diaglet",
+      "properties": {
+        "diaglet.pythonPath": {
+          "type": "string",
+          "scope": "machine",
+          "default": "",
+          "description": "Python executable with the Diaglet SDK installed. Empty uses python3 on Linux/macOS and python on Windows."
+        }
+      }
+    }
+  }
+}
