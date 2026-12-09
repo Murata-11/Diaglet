@@ -45,7 +45,7 @@ async function main() {
       vscodeExecutablePath: process.env.DIAGLET_VSCODE_EXECUTABLE || undefined,
       cachePath: path.join(temporary, 'vscode'),
       extensionDevelopmentPath: path.resolve(__dirname, '..'),
-      extensionTestsPath: path.join(__dirname, 'desktop.js'),
+      extensionTestsPath: path.join(__dirname, process.env.DIAGLET_TEST_FILE || 'desktop.js'),
       extensionTestsEnv: {
         DIAGLET_TEST_FIXTURE: fixture,
         DIAGLET_TEST_PYTHON: python,

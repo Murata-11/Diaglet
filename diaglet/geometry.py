@@ -4,9 +4,82 @@ import math
 from typing import Any
 
 from .core import Diagram
+from .errors import DiagramError
+from .validation import KINDS, identifier, number, text
 
 Point = tuple[float, float]
 Bounds = tuple[float, float, float, float]
+
+
+def search_shapes(diagram: Diagram, *, id: str | None = None, kind: str | None = None,
+                  label: str | None = None, region: Bounds | None = None) -> list[str]:
+    """Return matching shape IDs in stable order; filters are exact and combined with AND."""
+    _check_region(region, "/search/shapes/region")
+    if id is not None:
+        identifier(id, "/search/shapes/id")
+    if kind is not None and (type(kind) is not str or kind not in KINDS):
+        raise DiagramError("unknown_kind", "/search/shapes/kind", "Unsupported shape kind")
+    if label is not None:
+        text(label, "/search/shapes/label")
+    shapes = diagram.to_dict()["shapes"]
+    return [shape_id for shape_id in sorted(shapes)
+            if (id is None or shape_id == id)
+            and (kind is None or shapes[shape_id]["kind"] == kind)
+            and (label is None or shapes[shape_id].get("label") == label)
+            and (region is None or _rect_intersects(shape_bounds(shapes[shape_id]), region))]
+
+
+def search_connections(diagram: Diagram, *, id: str | None = None,
+                       source: str | None = None, target: str | None = None,
+                       region: Bounds | None = None) -> list[str]:
+    """Return matching connection IDs in stable order; filters are exact and combined with AND."""
+    _check_region(region, "/search/connections/region")
+    for field, value in (("id", id), ("source", source), ("target", target)):
+        if value is not None:
+            identifier(value, f"/search/connections/{field}")
+    data = diagram.to_dict()
+    connections, shapes = data["connections"], data["shapes"]
+    return [connection_id for connection_id in sorted(connections)
+            if (id is None or connection_id == id)
+            and (source is None or connections[connection_id]["source"] == source)
+            and (target is None or connections[connection_id]["target"] == target)
+            and (region is None or _path_intersects(route(connections[connection_id], shapes), region))]
+
+
+def _check_region(region: Bounds | None, path: str) -> None:
+    if region is None:
+        return
+    if type(region) not in (tuple, list) or len(region) != 4:
+        raise DiagramError("invalid_region", path, "Expected [x, y, width, height]")
+    for index, value in enumerate(region):
+        number(value, f"{path}/{index}", 0.001 if index >= 2 else -3_000_000, 3_000_000)
+
+
+def _rect_intersects(first: Bounds, second: Bounds) -> bool:
+    x, y, width, height = first
+    rx, ry, rw, rh = second
+    return x <= rx + rw and rx <= x + width and y <= ry + rh and ry <= y + height
+
+
+def _path_intersects(points: list[Point], region: Bounds) -> bool:
+    x, y, width, height = region
+    for (x0, y0), (x1, y1) in zip(points, points[1:]):
+        dx, dy = x1 - x0, y1 - y0
+        low, high = 0.0, 1.0
+        for p, q in ((-dx, x0 - x), (dx, x + width - x0),
+                     (-dy, y0 - y), (dy, y + height - y0)):
+            if p == 0:
+                if q < 0:
+                    break
+            elif p < 0:
+                low = max(low, q / p)
+            else:
+                high = min(high, q / p)
+            if low > high:
+                break
+        else:
+            return True
+    return False
 
 
 def shape_bounds(shape: dict[str, Any]) -> Bounds:

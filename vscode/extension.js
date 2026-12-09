@@ -215,7 +215,17 @@ class DiagramEditor {
     <button id="review-apply" type="button" disabled>Apply Visible Selection to Preview</button>
   </div>
 </section>
-<img id="preview" alt="Diagram preview" hidden>
+<div class="view-controls" role="group" aria-label="Diagram view">
+  <button id="zoom-out" type="button" aria-label="Zoom out">−</button>
+  <span id="zoom-level" role="status" aria-live="polite">100%</span>
+  <button id="zoom-in" type="button" aria-label="Zoom in">+</button>
+  <button id="reset-view" type="button">Reset View</button>
+</div>
+<div id="viewport" tabindex="0" aria-label="Diagram view. Arrow keys pan; plus and minus zoom; zero resets view.">
+  <div id="canvas" hidden>
+    <img id="preview" alt="Diagram preview" draggable="false">
+  </div>
+</div>
 <script nonce="${nonce}" src="${script}"></script>
 </body>
 </html>`;
