@@ -1,12 +1,12 @@
 # ローカル VSIX の再現ビルド
 
-Python、Node.js 20 以上、npm を用意し、同じ Git コミットで次を実行する。
+Python 3.10 以上、Node.js 22.0.0 以上、npm を用意し、同じ Git コミットで次を実行する。Node.js の最低条件はロック済みの間接依存（例：`@azure/identity@4.14.1`）に由来する。
 
 ```sh
 python scripts/package_vsix.py dist/diaglet-local-0.1.0.vsix
 ```
 
-梱包はロック済みの公式 `@vscode/vsce@3.6.0` と間接依存を `npm ci` で一時ディレクトリに導入して実行する。`diaglet-local.diaglet` はローカル検証用の仮識別子。VSIX には拡張の実行ファイル、README、既存 LICENSE が入る。全 ZIP エントリの時刻を一定にする。出力先が既に存在する場合は上書きせず拒否する。Node.js と npm のバージョン、OS、梱包ツール自身の動作変更までは固定していない。
+梱包はロック済みの公式 `@vscode/vsce@3.6.0` と間接依存を `npm ci --engine-strict` で一時ディレクトリに導入して実行する。`diaglet-local.diaglet` はローカル検証用の仮識別子。`vscode/package.json` の `files` に記載した実行ファイル、Webview の素材、README、およびルートの LICENSE を梱包し、VSIX の内容を検査する。全 ZIP エントリの時刻を一定にする。出力先が既に存在する場合は上書きせず拒否する。
 
 VS Code の **Extensions: Install from VSIX…** で導入する。Python SDK は同じ版の wheel から別途導入し、**Diaglet: Python Path** に実行ファイルを指定する。導入した拡張で `.diaglet` を開き、追加・移動・保存・再読込を確認する。
 

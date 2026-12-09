@@ -6,6 +6,16 @@
   "engines": { "vscode": "^1.85.0" },
   "categories": ["Other"],
   "main": "./extension.js",
+  "files": [
+    "bridge.js",
+    "document.js",
+    "extension.js",
+    "review.js",
+    "media/editor.css",
+    "media/editor.js",
+    "README.md",
+    "LICENSE.txt"
+  ],
   "extensionKind": ["workspace"],
   "capabilities": {
     "untrustedWorkspaces": { "supported": false },
