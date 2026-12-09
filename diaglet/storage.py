@@ -12,6 +12,8 @@ from .core import Diagram
 from .errors import DiagramError
 
 MAX_DOCUMENT_BYTES = 16 * 1024 * 1024
+SAVE_CONFLICT_MESSAGE = ("The file differs from the last loaded or saved revision. "
+                         "Load the latest file and reapply the intended edits.")
 
 
 def _object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -79,8 +81,8 @@ def load(path: str | os.PathLike[str]) -> Diagram:
     return diagram
 
 
-def write_atomic(path: str | os.PathLike[str], data: bytes) -> None:
-    """Flush a temporary sibling and atomically replace the destination."""
+def write_atomic(path: str | os.PathLike[str], data: bytes, *, create_only: bool = False) -> None:
+    """Flush a temporary sibling and atomically publish it to the destination."""
     destination = Path(path)
     temporary = None
     try:
@@ -89,8 +91,15 @@ def write_atomic(path: str | os.PathLike[str], data: bytes) -> None:
             file.write(data)
             file.flush()
             os.fsync(file.fileno())
-        os.replace(temporary, destination)
-        temporary = None
+        if create_only:
+            # A writer outside the lock can create the file after the revision check.
+            try:
+                os.link(temporary, destination)
+            except FileExistsError as error:
+                raise DiagramError("save_conflict", str(path), SAVE_CONFLICT_MESSAGE) from error
+        else:
+            os.replace(temporary, destination)
+            temporary = None
     except OSError as error:
         raise DiagramError("write_failed", str(path), str(error)) from error
     finally:
@@ -131,11 +140,9 @@ def save(diagram: Diagram, path: str | os.PathLike[str]) -> None:
             except FileNotFoundError:
                 current = None
             if current != expected:
-                raise DiagramError("save_conflict", str(path),
-                                   "The file differs from the last loaded or saved revision. "
-                                   "Load the latest file and reapply the intended edits.")
+                raise DiagramError("save_conflict", str(path), SAVE_CONFLICT_MESSAGE)
             content = dumps(diagram).encode("utf-8")
-            write_atomic(destination, content)
+            write_atomic(destination, content, create_only=expected is None)
             diagram._file_revisions[destination] = sha256(content).digest()
     except (OSError, RuntimeError) as error:
         raise DiagramError("write_failed", str(path), str(error)) from error

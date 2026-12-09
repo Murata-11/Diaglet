@@ -23,11 +23,12 @@ async function waitFor(description, check) {
   throw new Error(`Timed out waiting for ${description}`);
 }
 
-async function editorFrame(browser) {
+async function editorFrame(browser, exclude) {
   return waitFor('Diaglet Webview form', async () => {
     for (const context of browser.contexts()) {
       for (const page of context.pages()) {
         for (const frame of page.frames()) {
+          if (frame === exclude) continue;
           try {
             if (await frame.locator('#edit #controls:not([disabled])').count()) {
               return frame;
@@ -55,6 +56,37 @@ async function run() {
   const endpoint = `http://127.0.0.1:${process.env.DIAGLET_TEST_DEBUG_PORT}`;
   const browser = await chromium.connectOverCDP(endpoint, { timeout: 20000 });
   try {
+    assert.equal(vscode.workspace.workspaceFolders, undefined);
+    assert.equal(vscode.window.tabGroups.all.flatMap((group) => group.tabs).length, 0);
+    const originalFixture = await fs.readFile(uri.fsPath);
+    await vscode.commands.executeCommand('diaglet.newDiagram');
+    const firstTab = vscode.window.tabGroups.activeTabGroup.activeTab;
+    assert.equal(firstTab.input.viewType, 'diaglet.diagramEditor');
+    assert.equal(firstTab.input.uri.scheme, 'untitled');
+    const firstFrame = await editorFrame(browser);
+    assert.equal(await firstFrame.locator('#shape-ids option').count(), 0);
+    assert.match(await diagramImage(firstFrame), /<svg /);
+    await vscode.commands.executeCommand('diaglet.newDiagram');
+    const secondTab = vscode.window.tabGroups.activeTabGroup.activeTab;
+    assert.equal(secondTab.input.viewType, 'diaglet.diagramEditor');
+    assert.equal(secondTab.input.uri.scheme, 'untitled');
+    const firstUri = firstTab.input.uri.toString();
+    const secondUri = secondTab.input.uri.toString();
+    assert.notEqual(secondUri, firstUri);
+    const secondFrame = await editorFrame(browser, firstFrame);
+    assert.equal(await secondFrame.locator('#shape-ids option').count(), 0);
+    assert.match(await diagramImage(secondFrame), /<svg /);
+    assert.deepEqual(await fs.readFile(uri.fsPath), originalFixture);
+    const findTab = (target) => vscode.window.tabGroups.all.flatMap((group) => group.tabs)
+      .find((tab) => tab.input?.uri?.toString() === target);
+    for (const target of [secondUri, firstUri]) {
+      const current = findTab(target);
+      assert.ok(current, `the untitled tab ${target} must still be open`);
+      assert.equal(await vscode.window.tabGroups.close(current), true);
+      await waitFor(`untitled tab ${target} to close`, () => !findTab(target));
+    }
+    console.log('Opened two distinct empty untitled diagrams from a folderless window without saving');
+
     await vscode.commands.executeCommand('vscode.openWith', uri, 'diaglet.diagramEditor');
     const frame = await editorFrame(browser);
     assert.match(await diagramImage(frame), /<svg /);

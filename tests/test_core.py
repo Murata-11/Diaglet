@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Barrier
@@ -145,6 +146,29 @@ class StorageTest(unittest.TestCase):
                 save(Diagram(), path)
             self.assertEqual(error.exception.code, "save_conflict")
             self.assertEqual(path.read_bytes(), previous)
+
+    def test_first_save_preserves_file_created_after_revision_check(self):
+        diagram = two_shapes()
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "example.diaglet"
+            competing_bytes = dumps(Diagram()).encode("utf-8")
+            publish = os.link
+
+            def create_before_publish(source, destination):
+                with Path(destination).open("xb") as competing_file:
+                    competing_file.write(competing_bytes)
+                publish(source, destination)
+
+            with patch("diaglet.storage.os.link", side_effect=create_before_publish):
+                with self.assertRaises(DiagramError) as error:
+                    save(diagram, path)
+            self.assertEqual(error.exception.code, "save_conflict")
+            self.assertEqual(path.read_bytes(), competing_bytes)
+            self.assertEqual({file.name for file in path.parent.iterdir()
+                              if not file.name.endswith(".lock")}, {path.name})
+            unused = path.with_name("retry.diaglet")
+            save(diagram, unused)
+            self.assertEqual(load(unused).to_dict(), diagram.to_dict())
 
     def test_competing_sdk_writers_have_one_winner(self):
         with TemporaryDirectory() as directory:

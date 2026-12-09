@@ -125,10 +125,14 @@ class DiagramDocument {
       if (token.isCancellationRequested) {
         throw new Error('Save cancelled.');
       }
+      const filename = localPath(destination);
+      if (saveAs && this.uri.scheme === 'untitled' && !filename.endsWith('.diaglet')) {
+        throw new Error('Add the .diaglet extension to the filename and save again.');
+      }
       const text = this.text;
       try {
         const result = await core({
-          file: 'save', path: localPath(destination), document: text,
+          file: 'save', path: filename, document: text,
           revision: saveAs ? null : this.revision,
         });
         if (!saveAs) {
