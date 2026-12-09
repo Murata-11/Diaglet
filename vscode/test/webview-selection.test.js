@@ -47,13 +47,14 @@ test('canvas keys respect form, IME, prior handlers, and preview focus', async (
   for (const filename of ['selection.js', 'editor.js']) {
     await page.addScriptTag({ path: path.join(__dirname, '..', 'media', filename) });
   }
-  const refresh = (shapes = ['a', 'b']) => page.evaluate((ids) => {
+  const image = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100"/>').toString('base64');
+  const refresh = (shapes = ['a', 'b']) => page.evaluate(({ ids, image }) => {
     window.dispatchEvent(new MessageEvent('message', { data: {
-      type: 'preview', version: 1, image: '', shape_ids: ids, view_box: '0 0 100 100',
+      type: 'preview', version: 1, image, shape_ids: ids, view_box: '0 0 100 100',
       shape_geometry: ids.map((id, index) => ({ id, kind: 'rectangle',
         geometry: { x: index * 40, y: 0, width: 20, height: 20 } })),
     } }));
-  }, shapes);
+  }, { ids: shapes, image });
   const key = (selector, name, options = {}) => page.evaluate(({ selector, name, options }) => {
     const target = document.querySelector(selector);
     target.focus();
@@ -162,8 +163,8 @@ test('drag previews a group and sends one viewBox-scaled move on release', async
   };
   await refresh();
   await page.evaluate(() => {
-    document.querySelector('#canvas-stage').style.width = '200px';
-    document.querySelector('#preview').style.width = '100%';
+    document.querySelector('#viewport').style.width = '200px';
+    window.dispatchEvent(new Event('resize'));
   });
   await target('a').click();
   await target('b').click({ modifiers: ['Shift'] });
@@ -204,7 +205,10 @@ test('drag previews a group and sends one viewBox-scaled move on release', async
 
   await page.evaluate(() => window.dispatchEvent(new MessageEvent('message', { data: { type: 'editEnded' } })));
   await refresh(2);
-  await page.evaluate(() => { document.querySelector('#canvas-stage').style.width = '400px'; });
+  await page.evaluate(() => {
+    document.querySelector('#viewport').style.width = '400px';
+    window.dispatchEvent(new Event('resize'));
+  });
   await dragA(20);
   await page.mouse.up();
   assert.deepEqual((await edits())[1].edit, { operation: 'move_many', ids: ['a', 'b'], dx: 20, dy: 0 });

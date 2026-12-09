@@ -14,6 +14,42 @@ const shapeSelection = input('shape-selection');
 const selectionStatus = input('selection-status');
 const selection = new ShapeSelection();
 const ids = document.querySelector('#shape-ids');
+const viewport = input('viewport');
+const selectionControls = input('selection-controls');
+let zoom = 1;
+let imageSize = null;
+
+function updateView() {
+  if (!imageSize) return;
+  // 100% means the initial view: natural SVG size, fitted down if necessary.
+  const fit = Math.min(1, Math.max(1, viewport.clientWidth) / imageSize.width);
+  canvas.style.width = `${imageSize.width * fit * zoom}px`;
+  canvas.style.height = `${imageSize.height * fit * zoom}px`;
+  input('zoom-level').textContent = `${Math.round(zoom * 100)}%`;
+}
+
+function setZoom(next) {
+  const bounded = Math.max(0.25, Math.min(8, next));
+  if (bounded === zoom) return;
+  const ratio = bounded / zoom;
+  const centerX = (viewport.scrollLeft + viewport.clientWidth / 2) * ratio;
+  const centerY = (viewport.scrollTop + viewport.clientHeight / 2) * ratio;
+  zoom = bounded;
+  updateView();
+  viewport.scrollLeft = centerX - viewport.clientWidth / 2;
+  viewport.scrollTop = centerY - viewport.clientHeight / 2;
+}
+
+function resetView() {
+  zoom = 1;
+  updateView();
+  viewport.scrollTo(0, 0);
+}
+
+input('zoom-in').addEventListener('click', () => setZoom(zoom * 1.25));
+input('zoom-out').addEventListener('click', () => setZoom(zoom / 1.25));
+input('reset-view').addEventListener('click', resetView);
+window.addEventListener('resize', updateView);
 let version = null;
 let editing = false;
 let drag = null;
@@ -96,7 +132,8 @@ function activateShape(id, event) {
 function canvasKeyTarget(event) {
   const target = event.target;
   return !event.defaultPrevented && !event.isComposing && event.keyCode !== 229
-    && target instanceof Element && canvas.contains(target)
+    && target instanceof Element
+    && (target === viewport || target === canvas || overlay.contains(target))
     && !target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
 }
 
@@ -218,36 +255,45 @@ shapeSelection.addEventListener('click', (event) => {
   const target = event.target.closest('button[data-shape-id]');
   if (target) activateShape(target.dataset.shapeId, event);
 });
-window.addEventListener('keydown', (event) => {
+viewport.addEventListener('keydown', (event) => {
   if (!canvasKeyTarget(event)) return;
   if (drag) {
     if (event.key === 'Escape') {
       cancelDrag();
       event.preventDefault();
+      event.stopPropagation();
     }
     return;
   }
-  if (event.key === 'Escape' && selection.ids().length) {
+  const ids = selection.ids();
+  if (event.key === 'Escape' && ids.length) {
     selection.clear();
     showSelection();
-    event.preventDefault();
+  } else if (event.altKey || event.ctrlKey || event.metaKey) {
     return;
+  } else if (event.key === '+' || event.key === '=') {
+    setZoom(zoom * 1.25);
+  } else if (event.key === '-') {
+    setZoom(zoom / 1.25);
+  } else if (event.key === '0') {
+    resetView();
+  } else {
+    const directions = {
+      ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
+    };
+    const delta = directions[event.key];
+    if (!delta) return;
+    const [dx, dy] = delta;
+    if (!ids.length) {
+      viewport.scrollBy(dx * 40, dy * 40);
+    } else if (!editing && version !== null) {
+      editing = true;
+      updateControls();
+      vscode.postMessage({ type: 'edit', version, edit: { operation: 'move_many', ids, dx, dy } });
+    }
   }
-  if (editing || version === null || !selection.ids().length) {
-    return;
-  }
-  const directions = {
-    ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1],
-  };
-  const delta = directions[event.key];
-  if (!delta || event.altKey || event.ctrlKey || event.metaKey) return;
   event.preventDefault();
-  editing = true;
-  updateControls();
-  vscode.postMessage({
-    type: 'edit', version,
-    edit: { operation: 'move_many', ids: selection.ids(), dx: delta[0], dy: delta[1] },
-  });
+  event.stopPropagation();
 });
 
 function updateReviewFilter() {
@@ -369,9 +415,15 @@ window.addEventListener('message', ({ data }) => {
     if (drag && data.version === version) return;
     cancelDrag();
     version = data.version;
+    const svg = new DOMParser().parseFromString(
+      new TextDecoder().decode(Uint8Array.from(atob(data.image), (byte) => byte.charCodeAt(0))),
+      'image/svg+xml',
+    ).documentElement;
+    imageSize = { width: Number(svg.getAttribute('width')), height: Number(svg.getAttribute('height')) };
     preview.src = `data:image/svg+xml;base64,${data.image}`;
-    preview.hidden = false;
     canvas.hidden = false;
+    updateView();
+    selectionControls.hidden = false;
     selection.setAvailable(data.shape_ids);
     showShapeTargets(data.shape_geometry, data.view_box);
     ids.replaceChildren(...data.shape_ids.map((id) => {
@@ -394,8 +446,8 @@ window.addEventListener('message', ({ data }) => {
   } else if (data.type === 'previewError') {
     cancelDrag();
     version = null;
-    preview.hidden = true;
     canvas.hidden = true;
+    selectionControls.hidden = true;
     selection.setAvailable([]);
     status.textContent = data.text;
   } else if (data.type === 'notice') {

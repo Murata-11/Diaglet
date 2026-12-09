@@ -157,8 +157,8 @@ save(diagram, filename)
     await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
     const basePath = path.join(path.dirname(uri.fsPath), 'review-base.diaglet');
     const targetPath = path.join(path.dirname(uri.fsPath), 'review-target.diaglet');
-    const shape = (x, label) => ({
-      kind: 'rectangle', geometry: { x, y: 0, width: 100, height: 52 }, label,
+    const shape = (x, label, y = 0) => ({
+      kind: 'rectangle', geometry: { x, y, width: 100, height: 52 }, label,
     });
     const reviewBase = {
       version: 1, shapes: { a: shape(0, 'Keep me'), b: shape(150, 'Keep this too') },
@@ -295,66 +295,66 @@ save(diagram, filename)
     const selectionBase = {
       version: 1,
       shapes: {
-        a: shape(0, 'A'), b: shape(150, 'B'), c: shape(300, 'C'),
+        a: shape(-20.5, 'A', -10.25),
+        b: shape(140.75, 'B', 25.5),
+        c: shape(320.5, 'C', 130.75),
       },
       connections: {
-        route: { source: 'a', target: 'c', waypoints: [[120, 80], [280, 80]] },
+        route: { source: 'a', target: 'c', waypoints: [[-50.5, -40.25], [850.5, 460.75]] },
       },
     };
     const selectionText = JSON.stringify(selectionBase);
     await fs.writeFile(selectionPath, selectionText);
-    await vscode.commands.executeCommand('vscode.openWith', vscode.Uri.file(selectionPath), 'diaglet.diagramEditor');
+    const selectionUri = vscode.Uri.file(selectionPath);
+    await vscode.commands.executeCommand('vscode.openWith', selectionUri, 'diaglet.diagramEditor');
     const selectionFrame = await editorFrame(browser);
-    const canvas = selectionFrame.locator('#canvas');
-    const hotspot = (id) => selectionFrame.locator(`#selection-overlay [data-shape-id="${id}"]`);
-    await hotspot('a').click();
-    await hotspot('b').click({ modifiers: ['Shift'] });
-    assert.match(await selectionFrame.locator('#selection-status').textContent(), /2 selected · focus: b/);
-    assert.equal(vscode.window.tabGroups.activeTabGroup.activeTab.isDirty, false);
-    assert.equal(await fs.readFile(selectionPath, 'utf8'), selectionText);
-    await hotspot('b').click({ modifiers: ['Shift'] });
-    assert.match(await selectionFrame.locator('#selection-status').textContent(), /1 selected · focus: a/);
-    await hotspot('b').click({ modifiers: ['Shift'] });
-    await canvas.focus();
-    await canvas.press('Escape');
-    assert.match(await selectionFrame.locator('#selection-status').textContent(), /0 selected/);
-    assert.equal(vscode.window.tabGroups.activeTabGroup.activeTab.isDirty, false);
-    await hotspot('a').click();
-    await hotspot('b').click({ modifiers: ['Shift'] });
-    await canvas.focus();
-    await canvas.press('ArrowRight');
-    await waitFor('two selected shapes to move in one edit', async () => (
-      await hotspot('a').getAttribute('x') === '1'
-      && await hotspot('b').getAttribute('x') === '151'
-    ));
-    assert.equal(await hotspot('c').getAttribute('x'), '300');
-    assert.equal(vscode.window.tabGroups.activeTabGroup.activeTab.isDirty, true);
-    await vscode.commands.executeCommand('undo');
-    await waitFor('one undo to restore both selected shapes', async () => (
-      await hotspot('a').getAttribute('x') === '0'
-      && await hotspot('b').getAttribute('x') === '150'
-    ));
-    await vscode.commands.executeCommand('redo');
-    await waitFor('one redo to move both selected shapes', async () => (
-      await hotspot('a').getAttribute('x') === '1'
-      && await hotspot('b').getAttribute('x') === '151'
-    ));
-    await vscode.commands.executeCommand('workbench.action.files.save');
-    const selectionSaved = JSON.parse(await fs.readFile(selectionPath, 'utf8'));
-    assert.equal(selectionSaved.shapes.a.geometry.x, 1);
-    assert.equal(selectionSaved.shapes.b.geometry.x, 151);
-    assert.deepEqual(selectionSaved.shapes.c, selectionBase.shapes.c);
-    assert.deepEqual(selectionSaved.connections, selectionBase.connections);
-    console.log('Selected and toggled two canvas shapes without dirtying; moved both with one undo and preserved the third shape and route');
-
+    const viewport = selectionFrame.locator('#viewport');
+    const zoom = selectionFrame.locator('#zoom-level');
+    const selected = selectionFrame.locator('#selection-status');
     const overlay = selectionFrame.locator('#selection-overlay');
-    const overlayBox = await overlay.boundingBox();
-    const viewWidth = Number((await overlay.getAttribute('viewBox')).split(/\s+/)[2]);
-    const pixelsPerUnit = overlayBox.width / viewWidth;
-    const diagramDx = Math.max(24, Math.ceil(12 / pixelsPerUnit));
-    const screenDx = diagramDx * pixelsPerUnit;
+    const hotspot = (id) => overlay.locator(`[data-shape-id="${id}"]`);
+    const dirty = () => vscode.window.tabGroups.activeTabGroup.activeTab.isDirty;
+    const offset = () => viewport.evaluate((element) => [element.scrollLeft, element.scrollTop]);
+    const position = (id) => hotspot(id).evaluate((element) => [
+      Number(element.getAttribute('x')), Number(element.getAttribute('y')),
+    ]);
+    const a0 = [-20.5, -10.25];
+    const b0 = [140.75, 25.5];
+    const c0 = [320.5, 130.75];
+    const previewBefore = await diagramImage(selectionFrame);
+    const clean = async () => {
+      assert.equal(dirty(), false);
+      assert.equal(await fs.readFile(selectionPath, 'utf8'), selectionText);
+      assert.equal(await diagramImage(selectionFrame), previewBefore);
+    };
+
+    await viewport.press('Equal');
+    await viewport.press('Equal');
+    assert.equal(await zoom.textContent(), '156%');
+    for (let step = 0; step < 20 && (await offset())[0] > 0; step += 1) await viewport.press('ArrowLeft');
+    for (let step = 0; step < 20 && (await offset())[1] > 0; step += 1) await viewport.press('ArrowUp');
+    await viewport.press('ArrowRight');
+    await viewport.press('ArrowDown');
+    const panned = await offset();
+    assert.deepEqual(panned, [40, 40]);
+    await clean();
+
+    await hotspot('a').click();
+    await hotspot('b').click({ modifiers: ['Shift'] });
+    assert.match(await selected.textContent(), /2 selected · focus: b/);
+    await hotspot('b').click({ modifiers: ['Shift'] });
+    assert.match(await selected.textContent(), /1 selected · focus: a/);
+    await hotspot('b').click({ modifiers: ['Shift'] });
+    await clean();
+    // This tests browser pointer events in Electron. The SVG, overlay, and scroll viewport
+    // are real Webview elements and the drag distance uses the rendered axis scales.
+    const [scaleX, scaleY] = await overlay.evaluate((element) => {
+      const { a, d } = element.getScreenCTM();
+      return [a, d];
+    });
+    const delta = [16, 16];
+    const [screenDx, screenDy] = [delta[0] * scaleX, delta[1] * scaleY];
     const pointer = selectionFrame.page().mouse;
-    const shapeX = async (id) => Number(await hotspot(id).getAttribute('x'));
     const grabA = async () => {
       const box = await hotspot('a').boundingBox();
       const origin = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
@@ -362,49 +362,102 @@ save(diagram, filename)
       await pointer.down();
       return origin;
     };
-    const origin = await grabA();
-    await pointer.move(origin.x + screenDx, origin.y, { steps: 5 });
-    const previewDelta = Number((await hotspot('a').getAttribute('transform')).match(/translate\(([-\d.]+)/)[1]);
-    assert.ok(Math.abs(previewDelta - diagramDx) < 0.01);
-    assert.equal(await hotspot('b').getAttribute('transform'), await hotspot('a').getAttribute('transform'));
-    assert.equal(await hotspot('c').getAttribute('transform'), null);
-    await pointer.up();
-    await waitFor('the direct drag to move both selected shapes', async () => (
-      Math.abs(await shapeX('a') - (1 + previewDelta)) < 0.01
-      && Math.abs(await shapeX('b') - (151 + previewDelta)) < 0.01
-    ));
-    assert.match(await selectionFrame.locator('#selection-status').textContent(), /2 selected/);
-    assert.equal(await shapeX('c'), 300);
-    await vscode.commands.executeCommand('undo');
-    await waitFor('one undo to restore the direct drag', async () => (
-      await shapeX('a') === 1 && await shapeX('b') === 151
-    ));
-    await vscode.commands.executeCommand('redo');
-    await waitFor('one redo to restore the direct drag', async () => (
-      Math.abs(await shapeX('a') - (1 + previewDelta)) < 0.01
-      && Math.abs(await shapeX('b') - (151 + previewDelta)) < 0.01
-    ));
-    await vscode.commands.executeCommand('workbench.action.files.save');
-    const draggedText = await fs.readFile(selectionPath, 'utf8');
-    const dragged = JSON.parse(draggedText);
-    assert.ok(Math.abs(dragged.shapes.a.geometry.x - (1 + previewDelta)) < 0.01);
-    assert.ok(Math.abs(dragged.shapes.b.geometry.x - (151 + previewDelta)) < 0.01);
-    assert.deepEqual(dragged.shapes.c, selectionBase.shapes.c);
-    assert.deepEqual(dragged.connections, selectionBase.connections);
+    const dragA = async () => {
+      const origin = await grabA();
+      await pointer.move(origin.x + screenDx, origin.y + screenDy, { steps: 5 });
+      return origin;
+    };
 
-    await selectionFrame.locator('#controls:not([disabled])').waitFor({ state: 'attached' });
-    assert.match(await selectionFrame.locator('#selection-status').textContent(), /2 selected/);
-    const canceledOrigin = await grabA();
-    await pointer.move(canceledOrigin.x + screenDx, canceledOrigin.y, { steps: 5 });
-    assert.notEqual(await hotspot('a').getAttribute('transform'), null);
-    await canvas.focus();
-    await canvas.press('Escape');
+    await dragA();
+    assert.deepEqual(await offset(), panned);
+    assert.equal(await hotspot('a').getAttribute('transform'), 'translate(16 16)');
+    assert.equal(await hotspot('b').getAttribute('transform'), 'translate(16 16)');
+    assert.equal(await hotspot('c').getAttribute('transform'), null);
+    await clean();
+    await pointer.up();
+
+    const a1 = a0.map((value, index) => value + delta[index]);
+    const b1 = b0.map((value, index) => value + delta[index]);
+    const at = (id, pair) => position(id).then((point) => point.every((value, index) => value === pair[index]));
+    const moved = async () => await at('a', a1) && await at('b', b1);
+    await waitFor('both selected shapes to move by the measured drag delta', moved);
+    assert.match(await selected.textContent(), /2 selected/);
+    assert.deepEqual(await position('c'), c0);
+    const movedPreview = await diagramImage(selectionFrame);
+    const route = (svg) => svg.match(/<polyline id="route" points="([^"]+)"/)[1];
+    assert.notEqual(route(movedPreview), route(previewBefore), 'the SDK must redraw the route');
+    assert.equal(dirty(), true);
+    assert.equal(await fs.readFile(selectionPath, 'utf8'), selectionText);
+
+    await vscode.commands.executeCommand('undo');
+    await waitFor('one undo to restore both shapes and clean status', async () => (
+      await at('a', a0) && await at('b', b0) && !dirty()
+    ));
+    await clean();
+
+    const canceledOrigin = await dragA();
+    assert.equal(await hotspot('a').getAttribute('transform'), 'translate(16 16)');
+    await selectionFrame.page().keyboard.press('Escape');
+    assert.equal(await hotspot('a').getAttribute('transform'), null);
     await pointer.move(canceledOrigin.x, canceledOrigin.y);
     await pointer.up();
-    assert.match(await selectionFrame.locator('#selection-status').textContent(), /2 selected/);
-    assert.equal(vscode.window.tabGroups.activeTabGroup.activeTab.isDirty, false);
-    assert.equal(await fs.readFile(selectionPath, 'utf8'), draggedText);
-    console.log('Dragged two selected shapes at the measured canvas scale, restored them with one undo, and canceled a later drag without changing the saved diagram');
+    assert.match(await selected.textContent(), /2 selected/);
+    await clean();
+
+    const formX = selectionFrame.locator('#x');
+    await formX.press('ArrowUp');
+    assert.equal(await formX.inputValue(), '1');
+    await clean();
+    const keyPan = await offset();
+    for (const [key, axis] of [['ArrowRight', 0], ['ArrowDown', 1]]) {
+      for (let step = 1; step <= delta[axis]; step += 1) {
+        const expected = axis === 0 ? [a0[0] + step, a0[1]] : [a1[0], a0[1] + step];
+        await viewport.press(key);
+        await waitFor(`the ${key} edit ${step}`, () => at('a', expected));
+        await selectionFrame.locator('#controls:not([disabled])').waitFor({ state: 'attached' });
+      }
+    }
+    assert.deepEqual(await offset(), keyPan);
+    assert.ok(await moved());
+    assert.equal(await diagramImage(selectionFrame), movedPreview);
+    await selectionFrame.getByRole('button', { name: 'Reset View' }).click();
+    assert.equal(await zoom.textContent(), '100%');
+    assert.deepEqual(await offset(), [0, 0]);
+    assert.ok(await moved());
+    assert.equal(dirty(), true);
+    await vscode.commands.executeCommand('undo');
+    await waitFor('undo of the final arrow after reset', () => at('a', [a1[0], a1[1] - 1]));
+    await vscode.commands.executeCommand('redo');
+    await waitFor('redo of the final arrow after reset', moved);
+
+    await vscode.commands.executeCommand('workbench.action.files.save');
+    await waitFor('the editor to become clean after save', () => !dirty());
+    const savedText = await fs.readFile(selectionPath, 'utf8');
+    const savedSelection = JSON.parse(savedText);
+    const { stdout: sdkData } = await exec(process.env.DIAGLET_TEST_PYTHON, ['-I', '-c', `
+import sys
+from diaglet import dumps, loads
+diagram = loads(sys.argv[1])
+with diagram.transaction() as draft:
+    draft.update_geometry("a", x=-4.5, y=5.75)
+    draft.update_geometry("b", x=156.75, y=41.5)
+print(dumps(diagram))
+`, selectionText]);
+    assert.deepEqual(savedSelection, JSON.parse(sdkData));
+    assert.deepEqual(savedSelection.shapes.c, selectionBase.shapes.c);
+    assert.deepEqual(savedSelection.connections, selectionBase.connections);
+
+    await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+    await vscode.commands.executeCommand('vscode.openWith', selectionUri, 'diaglet.diagramEditor');
+    const reopenedSelection = await editorFrame(browser);
+    assert.notEqual(reopenedSelection, selectionFrame);
+    assert.equal(await diagramImage(reopenedSelection), movedPreview);
+    assert.equal(await reopenedSelection.locator('#zoom-level').textContent(), '100%');
+    assert.equal(dirty(), false);
+    assert.equal(await fs.readFile(selectionPath, 'utf8'), savedText);
+    console.log(`Zoom 156%, pan (${panned}), CSS px/unit (${scaleX}, ${scaleY}), pointer CSS px (${screenDx}, ${screenDy})`);
+    console.log(`Drag and arrows moved A (${a0}) → (${a1}), B (${b0}) → (${b1}); C (${c0}) and route data preserved`);
+    console.log('Click clean, one drag Undo, Esc cancellation, view-only reset, SDK match, explicit Save and reopen passed');
 
   } finally {
     await browser.close();
