@@ -44,6 +44,8 @@ python -m diaglet render "$demo/flow.diaglet" "$demo/crop.png" --region 160 30 1
 
 ## VS Code 開発用エディタ
 
+配布物から導入する場合は、[ローカル VSIX の再現ビルドと導入手順](docs/local-vsix.md)を参照してください。
+
 SDK をローカル Python 環境へ `python -m pip install .` で導入します。VS Code の **Diaglet: Python Path** にその環境の Python 実行ファイルを設定してください。VS Code が入った環境で、リポジトリのルートから `code --extensionDevelopmentPath="$PWD/vscode"` を起動し、サンプルの `flow.diaglet` を **Diaglet Diagram** で開きます。**Reopen Editor With…** からテキストエディタへ切り替えられます。
 
 フォームから図形の追加、座標移動、削除を実行できます。接続が残る図形の削除は Python 側の参照検証で拒否されます。変更結果は VS Code の図面エディタに反映され、保存は VS Code の通常の操作で行います。
