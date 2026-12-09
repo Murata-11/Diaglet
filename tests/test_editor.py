@@ -1,12 +1,44 @@
+import base64
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from xml.etree import ElementTree as ET
 
-from diaglet import Diagram, DiagramError, load, loads, save
+from diaglet import Diagram, DiagramError, dumps, load, loads, save
 from diaglet.editor import handle_request
 
 
 class EditorFileTest(unittest.TestCase):
+    def test_one_batch_move_matches_sdk_and_preserves_connections(self):
+        diagram = Diagram()
+        for shape_id, x in (("a", 0), ("b", 40), ("c", 80)):
+            diagram.add_shape(shape_id, x=x, y=10, width=20, height=20,
+                              metadata={"keep": shape_id})
+        diagram.connect("link", "a", "c", waypoints=[[35, 50], [75, 50]])
+        before = dumps(diagram)
+        edit = {"operation": "move_many", "ids": ["a", "b"], "dx": 7, "dy": -3}
+        after = handle_request({"document": before, "edit": edit})["document"]
+        expected = Diagram(diagram.to_dict())
+        with expected.transaction() as draft:
+            draft.update_geometry("a", x=7, y=7)
+            draft.update_geometry("b", x=47, y=7)
+        self.assertEqual(loads(after).to_dict(), expected.to_dict())
+        self.assertEqual(loads(after).to_dict()["shapes"]["c"], diagram.to_dict()["shapes"]["c"])
+        self.assertEqual(loads(after).to_dict()["connections"], diagram.to_dict()["connections"])
+        def route_points(text):
+            svg = base64.b64decode(handle_request({"document": text})["image"])
+            return ET.fromstring(svg).find("{http://www.w3.org/2000/svg}polyline").attrib["points"]
+        self.assertNotEqual(route_points(before), route_points(after))
+        self.assertIn("35,50 75,50", route_points(after))
+        self.assertEqual(handle_request({"document": before, "edit": {**edit, "dx": 0, "dy": 0}})["document"],
+                         before)
+        for bad in (["a", "a"], ["a", "link"], ["a", "missing"]):
+            with self.subTest(ids=bad), self.assertRaises(DiagramError):
+                handle_request({"document": before, "edit": {**edit, "ids": bad}})
+        with self.assertRaises(DiagramError):
+            handle_request({"document": before, "edit": {**edit, "dx": 1_000_000}})
+        self.assertEqual(dumps(diagram), before)
+
     def test_file_generation_survives_stateless_editor_calls_and_failed_save(self):
         with TemporaryDirectory() as directory:
             source = str(Path(directory) / "source.diaglet")

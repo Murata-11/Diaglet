@@ -24,6 +24,8 @@ test('the installed Python SDK previews and edits an unsaved document snapshot',
   });
   const preview = await runCore(python, { document: added.document });
   assert.deepEqual(preview.shape_ids, ['origin', 'second']);
+  assert.deepEqual(preview.shape_geometry.map((shape) => shape.id), preview.shape_ids);
+  assert.match(preview.view_box, /^-?\d/);
   const image = Buffer.from(preview.image, 'base64').toString('utf8');
   assert.match(image, /<svg /);
   assert.match(image, /&lt;image/);
@@ -42,4 +44,24 @@ test('the installed Python SDK previews and edits an unsaved document snapshot',
     edit: { operation: 'delete', id: 'second' },
   });
   assert.deepEqual(JSON.parse(deleted.document), JSON.parse(original));
+});
+
+test('one editor bridge call moves only selected shapes and keeps a manual route', async () => {
+  const shape = (x) => ({
+    kind: 'rectangle', geometry: { x, y: 10, width: 20, height: 20 },
+  });
+  const original = {
+    version: 1,
+    shapes: { a: shape(0), b: shape(40), c: shape(80) },
+    connections: { route: { source: 'a', target: 'c', waypoints: [[35, 50], [75, 50]] } },
+  };
+  const response = await runCore(python, {
+    document: JSON.stringify(original),
+    edit: { operation: 'move_many', ids: ['a', 'b'], dx: 1, dy: 0 },
+  });
+  const result = JSON.parse(response.document);
+  assert.equal(result.shapes.a.geometry.x, 1);
+  assert.equal(result.shapes.b.geometry.x, 41);
+  assert.deepEqual(result.shapes.c, original.shapes.c);
+  assert.deepEqual(result.connections, original.connections);
 });

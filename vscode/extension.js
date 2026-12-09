@@ -162,6 +162,7 @@ class DiagramEditor {
   html(webview, media) {
     const nonce = randomBytes(18).toString('base64');
     const script = webview.asWebviewUri(vscode.Uri.joinPath(media, 'editor.js'));
+    const selectionScript = webview.asWebviewUri(vscode.Uri.joinPath(media, 'selection.js'));
     const stylesheet = webview.asWebviewUri(vscode.Uri.joinPath(media, 'editor.css'));
     return `<!doctype html>
 <html lang="en">
@@ -221,11 +222,18 @@ class DiagramEditor {
   <button id="zoom-in" type="button" aria-label="Zoom in">+</button>
   <button id="reset-view" type="button">Reset View</button>
 </div>
-<div id="viewport" tabindex="0" aria-label="Diagram view. Arrow keys pan; plus and minus zoom; zero resets view.">
-  <div id="canvas" hidden>
+<div id="viewport" tabindex="0" aria-label="Diagram view. Arrow keys move selected shapes or pan when none are selected. Plus and minus zoom. Zero resets view.">
+  <div id="canvas" tabindex="-1" hidden>
     <img id="preview" alt="Diagram preview" draggable="false">
+    <svg id="selection-overlay" aria-label="Shape selection"></svg>
   </div>
 </div>
+<section id="selection-controls" aria-label="Diagram selection" hidden>
+  <p id="selection-status" role="status">0 selected</p>
+  <div id="shape-selection" aria-label="Shapes"></div>
+  <p>Click a shape; Shift/Ctrl/Cmd-click adds or removes it. Arrow keys move the selection by one diagram unit. Esc clears selection.</p>
+</section>
+<script nonce="${nonce}" src="${selectionScript}"></script>
 <script nonce="${nonce}" src="${script}"></script>
 </body>
 </html>`;
