@@ -46,6 +46,8 @@ python -m diaglet render "$demo/flow.diaglet" "$demo/crop.png" --region 160 30 1
 
 SDK をローカル Python 環境へ `python -m pip install .` で導入します。VS Code の **Diaglet: Python Path** にその環境の Python 実行ファイルを設定してください。VS Code が入った環境で、リポジトリのルートから `code --extensionDevelopmentPath="$PWD/vscode"` を起動し、サンプルの `flow.diaglet` を **Diaglet Diagram** で開きます。**Reopen Editor With…** からテキストエディタへ切り替えられます。
 
+検証用 VSIX では、承認済みのローカル wheel を、選んだ Python で `python -m pip install --no-index "<wheelのパス>"` と手動で導入できます。すでに SDK が入っている Python を **Diaglet: Python Path** で選ぶ場合は再導入不要です。VS Code のユーザー設定に実行ファイルを指定し、設定欄を離れて値を確定してから図面を開き直してください。設定の変更が反映されない場合は、開いている編集を保存して **Developer: Reload Window** を実行し、図面を開き直してください。公開配布元は未定です。
+
 フォームから図形の追加、座標移動、削除を実行できます。接続が残る図形の削除は Python 側の参照検証で拒否されます。変更結果は VS Code の図面エディタに反映され、保存は VS Code の通常の操作で行います。
 
 図面表示の **+** / **−** と **Reset View** で視点を操作できます。表示にフォーカスしたときは `+` / `-` / `0` で倍率の変更・復帰、矢印キーまたはスクロールでパンします。表示の **100%** は最初の表示倍率に対する比率です。幅の広い図面は初期表示時にエディタ幅へ縮小されるため、実寸の 100% とは限りません。視点は図面、Undo 履歴、保存内容、SVG/PNG 出力倍率を変更しません。

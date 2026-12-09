@@ -36,5 +36,6 @@ jobs:
           export DIAGLET_TEST_PYTHON="$test_dir/python/bin/python"
           "$DIAGLET_TEST_PYTHON" -m pip install --disable-pip-version-check --no-cache-dir -r scripts/requirements-build.txt
           "$DIAGLET_TEST_PYTHON" -m pip install --disable-pip-version-check --no-cache-dir --no-index --no-build-isolation --no-deps .
+          node --test vscode/bridge.test.js
           npm ci --prefix vscode/test --cache "$test_dir/npm" --ignore-scripts --no-audit --no-fund
           xvfb-run -a node vscode/test/run-desktop.js
